@@ -679,6 +679,33 @@ class TestPipreqs(unittest.TestCase):
         pipreqs.scan_noteboooks = Mock(return_value=True)
         pipreqs.handle_scan_noteboooks()
 
+    def test_get_locally_installed_packages_pep517_without_top_level(self):
+        """
+        Test that packages without top_level.txt (e.g. flit/hatchling) are detected via RECORD.
+        """
+        import importlib.metadata
+        from pathlib import PurePosixPath
+        from unittest.mock import MagicMock, patch
+
+        fake_dist = MagicMock()
+        fake_dist.metadata = {"Name": "modern-pkg"}
+        fake_dist.version = "1.2.3"
+        fake_dist.read_text.return_value = None
+        fake_dist.files = [
+            PurePosixPath("modern_pkg/__init__.py"),
+            PurePosixPath("modern_pkg/core.py"),
+            PurePosixPath("modern_pkg-1.2.3.dist-info/METADATA"),
+            PurePosixPath("modern_pkg-1.2.3.dist-info/RECORD"),
+        ]
+
+        with patch.object(importlib.metadata, "distributions", return_value=[fake_dist]):
+            packages = pipreqs.get_locally_installed_packages()
+
+        self.assertEqual(len(packages), 1)
+        self.assertEqual(packages[0]["name"], "modern-pkg")
+        self.assertEqual(packages[0]["version"], "1.2.3")
+        self.assertEqual(packages[0]["exports"], ["modern_pkg"])
+
     def tearDown(self):
         """
         Remove requiremnts.txt files that were written
