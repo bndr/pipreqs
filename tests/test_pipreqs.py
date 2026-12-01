@@ -679,6 +679,22 @@ class TestPipreqs(unittest.TestCase):
         pipreqs.scan_noteboooks = Mock(return_value=True)
         pipreqs.handle_scan_noteboooks()
 
+    def test_read_file_content_non_utf8(self):
+        """
+        Test that non-UTF-8 Python files do not raise UnicodeDecodeError.
+        """
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(suffix=".py", delete=False) as tmp:
+            tmp.write(b"# \xb1\xe9\nimport os\n")
+            tmp_path = tmp.name
+
+        try:
+            content = pipreqs.read_file_content(tmp_path)
+            self.assertIn("import os", content)
+        finally:
+            os.remove(tmp_path)
+
     def tearDown(self):
         """
         Remove requiremnts.txt files that were written
