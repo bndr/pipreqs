@@ -557,7 +557,7 @@ def init(args):
         try:
             mapping_overrides = _read_mapping(mapping_file)
         except (OSError, ValueError) as exc:
-            sys.exit(f"Cannot read --mapping-file {mapping_file!r}: {exc}")
+            sys.exit(f"Cannot read --mapping-file {mapping_file}: {exc}")
 
     candidates = get_all_imports(
         input_path,
