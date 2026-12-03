@@ -291,6 +291,80 @@ class TestPipreqs(unittest.TestCase):
             },
         )
 
+    @staticmethod
+    def _simple_response(content_type, body, status_code=200):
+        response = Mock(status_code=status_code, reason="OK", headers={"Content-Type": content_type})
+        if "json" in content_type:
+            response.json.return_value = body
+        else:
+            response.text = body
+        return response
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_json(self, get_mock):
+        """
+        Test that a PEP 691 JSON simple index resolves the latest stable,
+        non-yanked release
+        """
+        get_mock.return_value = self._simple_response(
+            "application/vnd.pypi.simple.v1+json",
+            {
+                "name": "my-pkg",
+                "files": [
+                    {"filename": "my_pkg-1.2.0-py3-none-any.whl"},
+                    {"filename": "my-pkg-1.10.0.tar.gz"},
+                    {"filename": "my_pkg-1.11.0-py3-none-any.whl", "yanked": True},
+                    {"filename": "my_pkg-2.0.0rc1-py3-none-any.whl"},
+                ],
+            },
+        )
+        result = pipreqs.get_imports_info(["my_pkg"], pypi_server="https://example.org/api/pypi/simple/")
+
+        self.assertEqual(result, [{"name": "my_pkg", "version": "1.10.0"}])
+        url = get_mock.call_args[0][0]
+        self.assertEqual(url, "https://example.org/api/pypi/simple/my-pkg/")
+        self.assertIn("application/vnd.pypi.simple.v1+json", get_mock.call_args[1]["headers"]["Accept"])
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_html(self, get_mock):
+        """
+        Test that a PEP 503 HTML simple index works, with or without a
+        trailing slash on the server URL
+        """
+        get_mock.return_value = self._simple_response(
+            "text/html",
+            """<html><body>
+            <a href="../../packages/foo-0.9.tar.gz#sha256=1">foo-0.9.tar.gz</a>
+            <a href="../../packages/foo-1.0-py3-none-any.whl#sha256=2">foo-1.0-py3-none-any.whl</a>
+            <a href="../../packages/foo-1.1.tar.gz" data-yanked="">foo-1.1.tar.gz</a>
+            </body></html>""",
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple")
+
+        self.assertEqual(result, [{"name": "foo", "version": "1.0"}])
+        self.assertEqual(get_mock.call_args[0][0], "https://example.org/simple/foo/")
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_missing_package(self, get_mock):
+        """
+        Test that packages missing from a simple index are skipped
+        """
+        get_mock.return_value = self._simple_response("text/html", "Not Found", status_code=404)
+        result = pipreqs.get_imports_info(["missing"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [])
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_prerelease_only(self, get_mock):
+        """
+        Test that a pre-release is used when no stable release exists
+        """
+        get_mock.return_value = self._simple_response(
+            "application/vnd.pypi.simple.v1+json",
+            {"files": [{"filename": "bar-0.1a1.tar.gz"}, {"filename": "bar-0.1a2.tar.gz"}]},
+        )
+        result = pipreqs.get_imports_info(["bar"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [{"name": "bar", "version": "0.1a2"}])
+
     def test_ignored_directory(self):
         """
         Test --ignore parameter
