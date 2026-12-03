@@ -15,6 +15,7 @@ import unittest
 import os
 import requests
 import sys
+import tempfile
 import warnings
 
 from pipreqs import pipreqs
@@ -101,6 +102,51 @@ class TestPipreqs(unittest.TestCase):
         self.assertFalse("__future__" in imports)
         self.assertFalse("django" in imports)
         self.assertFalse("models" in imports)
+
+    def test_get_all_imports_logs_source_files(self):
+        """
+        Test that debug logging shows which files each import came from
+        """
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with self.assertLogs(level="DEBUG") as logs:
+            imports = pipreqs.get_all_imports(self.project)
+
+        source_logs = [line for line in logs.output if "found in:" in line]
+        self.assertEqual(len(source_logs), len(imports))
+        expected_file = os.path.join(self.project, "test.py")
+        self.assertTrue(
+            any('Import "requests" found in:' in line and expected_file in line for line in source_logs),
+            source_logs,
+        )
+        self.assertFalse(any('Import "time"' in line for line in source_logs))
+
+    def test_get_all_imports_logs_every_source_file(self):
+        """
+        Test that an import used in several files lists all of them, dotted
+        imports count for their top-level package, and stdlib or local
+        modules are not logged
+        """
+        with tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(project, "sub"))
+            files = {
+                "a.py": "import requests\nimport os\nimport helper\n",
+                os.path.join("sub", "b.py"): "from requests.adapters import HTTPAdapter\n",
+                "helper.py": "x = 1\n",
+            }
+            for name, body in files.items():
+                with open(os.path.join(project, name), "w") as f:
+                    f.write(body)
+
+            logging.disable(logging.NOTSET)
+            self.addCleanup(logging.disable, logging.CRITICAL)
+            with self.assertLogs(level="DEBUG") as logs:
+                imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(imports, ["requests"])
+        sources = sorted([os.path.join(project, "a.py"), os.path.join(project, "sub", "b.py")])
+        source_logs = [line for line in logs.output if "found in:" in line]
+        self.assertEqual(source_logs, ['DEBUG:root:Import "requests" found in: ' + ", ".join(sources)])
 
     def test_deduplicate_dependencies(self):
         imports = pipreqs.get_all_imports(self.project_with_duplicated_deps)

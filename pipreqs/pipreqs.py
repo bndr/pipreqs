@@ -104,6 +104,7 @@ def _open(filename=None, mode="r"):
 def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links=True, ignore_errors=False):
     imports = set()
     raw_imports = set()
+    import_sources = {}
     candidates = []
     ignore_dirs = [
         ".hg",
@@ -141,12 +142,17 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
             try:
                 contents = read_file_content(file_name, encoding)
                 tree = ast.parse(contents)
+                file_imports = set()
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Import):
                         for subnode in node.names:
-                            raw_imports.add(subnode.name)
+                            file_imports.add(subnode.name)
                     elif isinstance(node, ast.ImportFrom):
-                        raw_imports.add(node.module)
+                        file_imports.add(node.module)
+                raw_imports |= file_imports
+                for name in file_imports:
+                    if name:
+                        import_sources.setdefault(name.partition(".")[0], set()).add(file_name)
             except Exception as exc:
                 if ignore_errors:
                     traceback.print_exc()
@@ -172,7 +178,11 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
     with open(join("stdlib"), "r") as f:
         data = {x.strip() for x in f}
 
-    return list(packages - data)
+    packages -= data
+    for name in sorted(packages, key=str.lower):
+        logging.debug('Import "%s" found in: %s', name, ", ".join(sorted(import_sources.get(name, ()))))
+
+    return list(packages)
 
 
 def get_file_extensions():
