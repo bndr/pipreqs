@@ -355,6 +355,62 @@ class TestPipreqs(unittest.TestCase):
         get_mock.return_value = self._simple_response("text/html", "Not Found", status_code=404)
         result = pipreqs.get_imports_info(["missing"], pypi_server="https://example.org/simple/")
         self.assertEqual(result, [])
+        self.assertEqual(get_mock.call_args[0][0], "https://example.org/simple/missing/")
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_without_usable_files(self, get_mock):
+        """
+        Test that a project whose files are all yanked or unparseable is skipped
+        """
+        get_mock.return_value = self._simple_response(
+            "application/vnd.pypi.simple.v1+json",
+            {"files": [{"filename": "foo-1.0.tar.gz", "yanked": "broken"}, {"filename": "foo.exe"}]},
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [])
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_json_api_still_used_for_non_simple_servers(self, get_mock):
+        """
+        Test that non-simple server URLs keep using the JSON API
+        """
+        get_mock.return_value = Mock(
+            status_code=200,
+            content='{"info": {"name": "foo", "version": "2.0", "package_url": "https://example.org/foo"},'
+            ' "releases": {"2.0": []}}',
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/pypi/")
+
+        self.assertEqual(result, [{"name": "foo", "version": "2.0"}])
+        self.assertEqual(get_mock.call_args[0][0], "https://example.org/pypi/foo/json")
+        self.assertNotIn("headers", get_mock.call_args[1])
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_json_api_error_status_is_skipped(self, get_mock):
+        """
+        Test that a non-200 JSON API response skips the package
+        """
+        get_mock.return_value = Mock(status_code=503, reason="Service Unavailable")
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/pypi/")
+        self.assertEqual(result, [])
+
+    def test_version_from_filename(self):
+        """
+        Test version extraction from wheel and sdist file names
+        """
+        cases = [
+            ("my_pkg-1.0-py3-none-any.whl", "1.0"),
+            ("my_pkg-1.0-1-cp312-cp312-manylinux_2_17_x86_64.whl", "1.0"),
+            ("my-pkg-2.0.tar.gz", "2.0"),
+            ("My.Pkg-3.0.zip", "3.0"),
+            ("other_pkg-9.9.tar.gz", None),
+            ("my_pkg-1.0.whl", None),
+            ("my_pkg.tar.gz", None),
+            ("my_pkg-1.0.exe", None),
+        ]
+        for filename, expected in cases:
+            with self.subTest(filename=filename):
+                self.assertEqual(pipreqs._version_from_filename(filename, "my-pkg"), expected)
 
     @patch("pipreqs.pipreqs.requests.get")
     def test_simple_index_prerelease_only(self, get_mock):
