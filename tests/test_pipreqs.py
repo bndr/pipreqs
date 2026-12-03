@@ -13,12 +13,13 @@ import logging
 from unittest.mock import patch, Mock
 import unittest
 import os
+import re
 import requests
 import sys
 import tempfile
 import warnings
 
-from pipreqs import pipreqs
+from pipreqs import __version__, pipreqs
 
 
 class TestPipreqs(unittest.TestCase):
@@ -181,6 +182,35 @@ class TestPipreqs(unittest.TestCase):
                 item["name"].lower() in self.modules,
                 "Import item appears to be missing " + item["name"],
             )
+
+    def test_version_matches_pyproject(self):
+        """
+        Test that --version reports the version from pyproject.toml
+        """
+        pyproject = os.path.join(os.path.dirname(os.path.dirname(__file__)), "pyproject.toml")
+        with open(pyproject, encoding="utf-8") as f:
+            expected = re.search(r'^version\s*=\s*"([^"]+)"', f.read(), re.MULTILINE).group(1)
+        self.assertEqual(__version__, expected)
+
+    def test_version_lookup_order(self):
+        """
+        Test that the installed metadata wins, pyproject.toml is the fallback
+        for source checkouts, and "unknown" is used when neither is there
+        """
+        from importlib.metadata import PackageNotFoundError
+
+        get_version = sys.modules["pipreqs"]._get_version
+
+        with patch("pipreqs.version", return_value="9.9.9"):
+            self.assertEqual(get_version(), "9.9.9")
+
+        with patch("pipreqs.version", side_effect=PackageNotFoundError):
+            self.assertEqual(get_version(), __version__)
+
+        with patch("pipreqs.version", side_effect=PackageNotFoundError), patch(
+            "builtins.open", side_effect=OSError
+        ):
+            self.assertEqual(get_version(), "unknown")
 
     def test_get_pkg_names(self):
         pkgs = ["jury", "Japan", "camel", "Caroline"]
