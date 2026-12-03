@@ -340,9 +340,12 @@ class TestPipreqs(unittest.TestCase):
             </body></html>""",
         )
         result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple")
-
         self.assertEqual(result, [{"name": "foo", "version": "1.0"}])
         self.assertEqual(get_mock.call_args[0][0], "https://example.org/simple/foo/")
+
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://devpi.example.org/root/pypi/+simple/")
+        self.assertEqual(result, [{"name": "foo", "version": "1.0"}])
+        self.assertEqual(get_mock.call_args[0][0], "https://devpi.example.org/root/pypi/+simple/foo/")
 
     @patch("pipreqs.pipreqs.requests.get")
     def test_simple_index_missing_package(self, get_mock):

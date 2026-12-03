@@ -271,7 +271,8 @@ SDIST_EXTENSIONS = (".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".zip")
 
 
 def _is_simple_index(pypi_server):
-    return pypi_server.rstrip("/").endswith("/simple")
+    # pypi.org, Artifactory and Nexus use /simple/, devpi uses /+simple/
+    return re.search(r"[/+]simple$", pypi_server.rstrip("/")) is not None
 
 
 def _normalize_name(name):
