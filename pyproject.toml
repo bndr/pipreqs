@@ -6,6 +6,7 @@ authors = [
     { name = "Vadim Kravcenko", email = "vadim.kravcenko@gmail.com" }
 ]
 maintainers = [
+    {name = "Srinivas Chippagiri", email = "cvas22@gmail.com"},
     {name = "Jonas Eschle", email = "jonas.eschle@gmail.com"}
 ]
 license = "Apache-2.0"
