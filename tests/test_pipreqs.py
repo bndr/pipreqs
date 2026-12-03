@@ -102,6 +102,24 @@ class TestPipreqs(unittest.TestCase):
         self.assertFalse("django" in imports)
         self.assertFalse("models" in imports)
 
+    def test_get_all_imports_logs_source_files(self):
+        """
+        Test that debug logging shows which files each import came from
+        """
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with self.assertLogs(level="DEBUG") as logs:
+            imports = pipreqs.get_all_imports(self.project)
+
+        source_logs = [line for line in logs.output if "found in:" in line]
+        self.assertEqual(len(source_logs), len(imports))
+        expected_file = os.path.join(self.project, "test.py")
+        self.assertTrue(
+            any('Import "requests" found in:' in line and expected_file in line for line in source_logs),
+            source_logs,
+        )
+        self.assertFalse(any('Import "time"' in line for line in source_logs))
+
     def test_deduplicate_dependencies(self):
         imports = pipreqs.get_all_imports(self.project_with_duplicated_deps)
         pkgs = pipreqs.get_pkg_names(imports)
