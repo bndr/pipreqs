@@ -12,7 +12,9 @@ Arguments:
 
 Options:
     --use-local           Use ONLY local package info instead of querying PyPI.
-    --pypi-server <url>   Use custom PyPi server.
+    --pypi-server <url>   Use custom PyPi server. Both the JSON API
+                          (e.g. https://pypi.org/pypi/) and simple index
+                          URLs ending in /simple/ are supported.
     --proxy <url>         Use Proxy, parameter will be passed to requests
                           library. You can also just set the environments
                           parameter in your terminal:
@@ -47,6 +49,7 @@ import ast
 import traceback
 from docopt import docopt
 import requests
+from packaging.version import InvalidVersion, Version
 from yarg import json2package
 from yarg.exceptions import HTTPError
 
@@ -236,14 +239,17 @@ def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy
                 'Import named "%s" not found locally. ' "Trying to resolve it at the PyPI server.",
                 item,
             )
-            response = requests.get("{0}{1}/json".format(pypi_server, item), proxies=proxy)
-            if response.status_code == 200:
+            if _is_simple_index(pypi_server):
+                name, version, url = _get_simple_index_info(item, pypi_server, proxy)
+            else:
+                response = requests.get("{0}{1}/json".format(pypi_server, item), proxies=proxy)
+                if response.status_code != 200:
+                    raise HTTPError(status_code=response.status_code, reason=response.reason)
                 if hasattr(response.content, "decode"):
                     data = json2package(response.content.decode())
                 else:
                     data = json2package(response.content)
-            elif response.status_code >= 300:
-                raise HTTPError(status_code=response.status_code, reason=response.reason)
+                name, version, url = data.name, data.latest_release_id, data.pypi_url
         except HTTPError:
             logging.warning('Package "%s" does not exist or network problems', item)
             continue
@@ -252,12 +258,78 @@ def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy
             "Please, verify manually the final list of requirements.txt "
             "to avoid possible dependency confusions.",
             item,
-            data.name,
-            data.latest_release_id,
-            data.pypi_url,
+            name,
+            version,
+            url,
         )
-        result.append({"name": item, "version": data.latest_release_id})
+        result.append({"name": item, "version": version})
     return result
+
+
+SIMPLE_INDEX_ACCEPT = "application/vnd.pypi.simple.v1+json, text/html;q=0.1"
+SDIST_EXTENSIONS = (".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".zip")
+
+
+def _is_simple_index(pypi_server):
+    # pypi.org, Artifactory and Nexus use /simple/, devpi uses /+simple/
+    return re.search(r"[/+]simple$", pypi_server.rstrip("/")) is not None
+
+
+def _normalize_name(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _version_from_filename(filename, project):
+    """Return the version encoded in a wheel or sdist file name, or None."""
+    if filename.endswith(".whl"):
+        parts = filename[: -len(".whl")].split("-")
+        return parts[1] if len(parts) >= 5 else None
+    for ext in SDIST_EXTENSIONS:
+        if filename.endswith(ext):
+            stem = filename[: -len(ext)]
+            if "-" not in stem:
+                return None
+            name, version = stem.rsplit("-", 1)
+            return version if _normalize_name(name) == project else None
+    return None
+
+
+def _latest_version(versions):
+    """Pick the highest stable version, falling back to pre-releases."""
+    parsed = []
+    for v in versions:
+        try:
+            parsed.append((Version(v), v))
+        except InvalidVersion:
+            continue
+    if not parsed:
+        return None
+    stable = [p for p in parsed if not p[0].is_prerelease]
+    return max(stable or parsed)[1]
+
+
+def _get_simple_index_info(item, pypi_server, proxy=None):
+    """Resolve the latest version of a package from a PEP 503/691 simple index."""
+    project = _normalize_name(item)
+    url = "{0}/{1}/".format(pypi_server.rstrip("/"), project)
+    response = requests.get(url, headers={"Accept": SIMPLE_INDEX_ACCEPT}, proxies=proxy)
+    if response.status_code != 200:
+        raise HTTPError(status_code=response.status_code, reason=response.reason)
+
+    if "json" in response.headers.get("Content-Type", ""):
+        data = response.json()
+        name = data.get("name", item)
+        filenames = [f["filename"] for f in data.get("files", []) if not f.get("yanked")]
+    else:
+        name = item
+        links = re.findall(r"<a\b([^>]*)>([^<]+)</a>", response.text, re.IGNORECASE)
+        filenames = [text.strip() for attrs, text in links if "data-yanked" not in attrs]
+
+    versions = {_version_from_filename(f, project) for f in filenames}
+    version = _latest_version(versions - {None})
+    if version is None:
+        raise HTTPError(status_code=404, reason="No releases found")
+    return name, version, url
 
 
 def get_locally_installed_packages(encoding="utf-8"):
