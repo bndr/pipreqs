@@ -233,6 +233,23 @@ class TestPipreqs(unittest.TestCase):
         ]
         self.assertEqual(actual_output, expected_output)
 
+    def test_get_pkg_names_maps_django_apps(self):
+        """
+        Test that common Django apps map to their PyPI package names
+        """
+        pkgs = ["debug_toolbar", "bootstrap_datepicker_plus", "corsheaders"]
+        pkgs += ["django_filters", "allauth", "import_export"]
+        actual_output = pipreqs.get_pkg_names(pkgs)
+        expected_output = [
+            "django_allauth",
+            "django_bootstrap_datepicker_plus",
+            "django_cors_headers",
+            "django_debug_toolbar",
+            "django_filter",
+            "django_import_export",
+        ]
+        self.assertEqual(actual_output, expected_output)
+
     def test_get_use_local_only(self):
         """
         Test without checking PyPI, check to see if names of local

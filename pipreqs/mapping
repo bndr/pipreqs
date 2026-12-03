@@ -179,6 +179,7 @@ aliyunsdksts:aliyun_python_sdk_sts
 aliyunsdkubsms:aliyun_python_sdk_ubsms
 aliyunsdkyundun:aliyun_python_sdk_yundun
 allattachments:AllAttachmentsMacro
+allauth:django_allauth
 allocine:allocine_wrapper
 allowedsites:django_allowedsites
 alm:alm.solrindex
@@ -445,6 +446,7 @@ birdhousebuilder:birdhousebuilder.recipe.redis
 birdhousebuilder:birdhousebuilder.recipe.supervisor
 blender26-meshio:pymeshio
 bootstrap:BigJob
+bootstrap_datepicker_plus:django_bootstrap_datepicker_plus
 borg:borg.localrole
 bow:bagofwords
 bpdb:bpython
@@ -576,6 +578,7 @@ contracts:PyContracts
 coordination:BigJob
 copyreg:pies2overrides
 corebio:weblogo
+corsheaders:django_cors_headers
 couchapp:Couchapp
 couchdb:CouchDB
 couchdbcurl:couchdb_python_curl
@@ -597,6 +600,7 @@ dateutil:python_dateutil
 dawg:DAWG
 deb822:python_debian
 debian:python_debian
+debug_toolbar:django_debug_toolbar
 decouple:python-decouple
 demo:webunit
 demosongs:PySynth
@@ -610,6 +614,7 @@ discord:discord.py
 distribute_setup:ez_setup
 distutils2:Distutils2
 django:Django
+django_filters:django_filter
 django_hstore:amitu_hstore
 djangobower:django_bower
 djcelery:django_celery
@@ -722,6 +727,7 @@ i99fix:199Fix
 igraph:python_igraph
 imdb:IMDbPY
 impala:impyla
+import_export:django_import_export
 inmemorystorage:ambition_inmemorystorage
 ipaddress:backport_ipaddress
 jaraco:jaraco.timing
