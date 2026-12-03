@@ -142,6 +142,21 @@ class TestPipreqs(unittest.TestCase):
         expected_output = ["camel", "Caroline", "Japan", "jury"]
         self.assertEqual(actual_output, expected_output)
 
+    def test_get_pkg_names_maps_import_names(self):
+        """
+        Test that imports whose package name differs on PyPI are mapped
+        """
+        pkgs = ["AppKit", "Foundation", "objc", "Quartz", "cairo", "agents"]
+        actual_output = pipreqs.get_pkg_names(pkgs)
+        expected_output = [
+            "openai_agents",
+            "pycairo",
+            "pyobjc_core",
+            "pyobjc_framework_Cocoa",
+            "pyobjc_framework_Quartz",
+        ]
+        self.assertEqual(actual_output, expected_output)
+
     def test_get_use_local_only(self):
         """
         Test without checking PyPI, check to see if names of local

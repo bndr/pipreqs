@@ -3,6 +3,7 @@ AG_fft_tools:agpy
 ANSI:pexpect
 Adafruit:Adafruit_Libraries
 App:Zope2
+AppKit:pyobjc_framework_Cocoa
 Asterisk:py_Asterisk
 BB_jekyll_hook:bitbucket_jekyll_hook
 Banzai:Banzai_NGS
@@ -10,11 +11,13 @@ BeautifulSoupTests:BeautifulSoup
 BioSQL:biopython
 BuildbotStatusShields:BuildbotEightStatusShields
 ComputedAttribute:ExtensionClass
+CoreFoundation:pyobjc_framework_Cocoa
 constraint:python-constraint
 Crypto:pycryptodome
 Cryptodome:pycryptodomex
 FSM:pexpect
 FiftyOneDegrees:51degrees_mobile_detector_v3_wrapper
+Foundation:pyobjc_framework_Cocoa
 functional:pyfunctional
 GeoBaseMain:GeoBasesDev
 GeoBases:GeoBasesDev
@@ -31,9 +34,11 @@ OpenGL:PyOpenGL
 OpenSSL:pyOpenSSL
 PIL:Pillow
 Products:Zope2
+PyObjCTools:pyobjc_core
 PyWCSTools:astLib
 Pyxides:astro_pyxis
 QtCore:PySide
+Quartz:pyobjc_framework_Quartz
 S3:s3cmd
 SCons:pystick
 speech_recognition:SpeechRecognition
@@ -100,6 +105,7 @@ afpy:afpy.xap
 agatesql:agate_sql
 ageliaco:ageliaco.recipe.csvconfig
 agent_http:agent.http
+agents:openai_agents
 agora:Agora_Client
 agora:Agora_Fountain
 agora:Agora_Fragment
@@ -536,6 +542,7 @@ c2c_recipe_facts:c2c.recipe.facts
 cabalgata:cabalgata_silla_de_montar
 cabalgata:cabalgata_zookeeper
 cache_utils:django_cache_utils
+cairo:pycairo
 captcha:django_recaptcha
 cartridge:Cartridge
 cassandra:cassandra_driver
@@ -820,6 +827,7 @@ nester:bssm_pythonSig
 novaclient:python_novaclient
 oauth2_provider:alauda_django_oauth
 oauth2client:oauth2client
+objc:pyobjc_core
 odf:odfpy
 ometa:Parsley
 openid:python_openid
