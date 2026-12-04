@@ -9,15 +9,20 @@ Tests for `pipreqs` module.
 """
 
 from io import StringIO
+from tempfile import TemporaryDirectory
 import logging
+import tempfile
 from unittest.mock import patch, Mock
 import unittest
+import json
 import os
+import re
 import requests
+import subprocess
 import sys
 import warnings
 
-from pipreqs import pipreqs
+from pipreqs import __version__, pipreqs
 
 
 class TestPipreqs(unittest.TestCase):
@@ -102,6 +107,103 @@ class TestPipreqs(unittest.TestCase):
         self.assertFalse("django" in imports)
         self.assertFalse("models" in imports)
 
+    def test_get_all_imports_logs_source_files(self):
+        """
+        Test that debug logging shows which files each import came from
+        """
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with self.assertLogs(level="DEBUG") as logs:
+            imports = pipreqs.get_all_imports(self.project)
+
+        source_logs = [line for line in logs.output if "found in:" in line]
+        self.assertEqual(len(source_logs), len(imports))
+        expected_file = os.path.join(self.project, "test.py")
+        self.assertTrue(
+            any('Import "requests" found in:' in line and expected_file in line for line in source_logs),
+            source_logs,
+        )
+        self.assertFalse(any('Import "time"' in line for line in source_logs))
+
+    def test_get_import_package(self):
+        """
+        Test that dotted imports reduce to their top-level module, except for
+        the google namespace where the distribution comes from deeper parts
+        """
+        cases = [
+            ("django.conf", "django"),
+            ("requests", "requests"),
+            ("google.cloud.storage", "google_cloud_storage"),
+            ("google.cloud.pubsub_v1", "google_cloud_pubsub"),
+            ("google.cloud.vision_v1p3beta1.types", "google_cloud_vision"),
+            ("google.cloud.secretmanager", "google_cloud_secret_manager"),
+            ("google.cloud.*", "google"),
+            ("google.cloud", "google"),
+            ("google.protobuf.json_format", "protobuf"),
+            ("google.oauth2.service_account", "google_auth"),
+            ("google.genai", "google_genai"),
+            ("google.colab", "google"),
+            ("google", "google"),
+        ]
+        for name, expected in cases:
+            with self.subTest(name=name):
+                self.assertEqual(pipreqs.get_import_package(name), expected)
+
+    def test_get_all_imports_google_namespace(self):
+        """
+        Test that every import style for google namespace packages resolves
+        to the right distribution, and the bare namespace isn't added
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "app.py"), "w") as f:
+                f.write(
+                    "from google.cloud import storage, bigquery as bq\n"
+                    "from google.cloud.translate_v2 import Client\n"
+                    "import google.cloud.firestore\n"
+                    "from google import genai\n"
+                    "from google.protobuf import json_format\n"
+                )
+            imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(
+            sorted(imports),
+            [
+                "google_cloud_bigquery",
+                "google_cloud_firestore",
+                "google_cloud_storage",
+                "google_cloud_translate",
+                "google_genai",
+                "protobuf",
+            ],
+        )
+
+    def test_get_all_imports_logs_every_source_file(self):
+        """
+        Test that an import used in several files lists all of them, dotted
+        imports count for their top-level package, and stdlib or local
+        modules are not logged
+        """
+        with tempfile.TemporaryDirectory() as project:
+            os.makedirs(os.path.join(project, "sub"))
+            files = {
+                "a.py": "import requests\nimport os\nimport helper\n",
+                os.path.join("sub", "b.py"): "from requests.adapters import HTTPAdapter\n",
+                "helper.py": "x = 1\n",
+            }
+            for name, body in files.items():
+                with open(os.path.join(project, name), "w") as f:
+                    f.write(body)
+
+            logging.disable(logging.NOTSET)
+            self.addCleanup(logging.disable, logging.CRITICAL)
+            with self.assertLogs(level="DEBUG") as logs:
+                imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(imports, ["requests"])
+        sources = sorted([os.path.join(project, "a.py"), os.path.join(project, "sub", "b.py")])
+        source_logs = [line for line in logs.output if "found in:" in line]
+        self.assertEqual(source_logs, ['DEBUG:root:Import "requests" found in: ' + ", ".join(sources)])
+
     def test_deduplicate_dependencies(self):
         imports = pipreqs.get_all_imports(self.project_with_duplicated_deps)
         pkgs = pipreqs.get_pkg_names(imports)
@@ -113,6 +215,19 @@ class TestPipreqs(unittest.TestCase):
         Test that invalid python files cannot be imported.
         """
         self.assertRaises(SyntaxError, pipreqs.get_all_imports, self.project_invalid)
+
+    def test_python_source_encoding_cookie(self):
+        """
+        Test that PEP 263 source encoding declarations are honored.
+        """
+        source = b"# -*- coding: cp1252 -*-\nimport requests\nlabel = 'caf\xe9'\n"
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "encoded.py"), "wb") as f:
+                f.write(source)
+
+            imports = pipreqs.get_all_imports(project)
+
+        self.assertIn("requests", imports)
 
     def test_ignore_errors(self):
         """
@@ -136,45 +251,149 @@ class TestPipreqs(unittest.TestCase):
                 "Import item appears to be missing " + item["name"],
             )
 
+    def test_run_as_module(self):
+        """
+        Test that ``python -m pipreqs`` runs the CLI
+        """
+        result = subprocess.run(
+            [sys.executable, "-m", "pipreqs", "--version"],
+            capture_output=True,
+            text=True,
+            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), __version__)
+
+    def test_version_matches_pyproject(self):
+        """
+        Test that --version reports the version from pyproject.toml
+        """
+        pyproject = os.path.join(os.path.dirname(os.path.dirname(__file__)), "pyproject.toml")
+        with open(pyproject, encoding="utf-8") as f:
+            expected = re.search(r'^version\s*=\s*"([^"]+)"', f.read(), re.MULTILINE).group(1)
+        self.assertEqual(__version__, expected)
+
+    def test_version_lookup_order(self):
+        """
+        Test that the installed metadata wins, pyproject.toml is the fallback
+        for source checkouts, and "unknown" is used when neither is there
+        """
+        from importlib.metadata import PackageNotFoundError
+
+        get_version = sys.modules["pipreqs"]._get_version
+
+        with patch("pipreqs.version", return_value="9.9.9"):
+            self.assertEqual(get_version(), "9.9.9")
+
+        with patch("pipreqs.version", side_effect=PackageNotFoundError):
+            self.assertEqual(get_version(), __version__)
+
+        with patch("pipreqs.version", side_effect=PackageNotFoundError), patch(
+            "builtins.open", side_effect=OSError
+        ):
+            self.assertEqual(get_version(), "unknown")
+
     def test_get_pkg_names(self):
-        pkgs = ["jury", "Japan", "camel", "Caroline"]
+        pkgs = ["jury", "Japan", "camel", "Caroline", "win32gui"]
         actual_output = pipreqs.get_pkg_names(pkgs)
-        expected_output = ["camel", "Caroline", "Japan", "jury"]
+        expected_output = ["camel", "Caroline", "Japan", "jury", "pywin32"]
+        self.assertEqual(actual_output, expected_output)
+
+    def test_get_pkg_names_maps_common_import_aliases(self):
+        pkgs = ["janitor", "kafka", "skimage", "sklearn"]
+        actual_output = pipreqs.get_pkg_names(pkgs)
+        expected_output = [
+            "kafka-python",
+            "pyjanitor",
+            "scikit-image",
+            "scikit-learn",
+        ]
+        self.assertEqual(actual_output, expected_output)
+
+    def test_deduplicate_imports_uses_normalized_package_names(self):
+        imports = [
+            {"name": "PyYAML", "version": "6.0.2"},
+            {"name": "pyyaml", "version": "6.0.2"},
+            {"name": "opencv_python", "version": "4.12.0"},
+            {"name": "opencv-python", "version": "4.12.0"},
+            {"name": "example_pkg", "version": None},
+            {"name": "example-pkg", "version": "1.2.3"},
+        ]
+
+        actual_output = pipreqs._deduplicate_imports(imports)
+        expected_output = [
+            {"name": "PyYAML", "version": "6.0.2"},
+            {"name": "opencv_python", "version": "4.12.0"},
+            {"name": "example-pkg", "version": "1.2.3"},
+        ]
+        self.assertEqual(actual_output, expected_output)
+
+    def test_get_pkg_names_maps_import_names(self):
+        """
+        Test that imports whose package name differs on PyPI are mapped
+        """
+        pkgs = ["AppKit", "Foundation", "objc", "Quartz", "cairo", "agents"]
+        actual_output = pipreqs.get_pkg_names(pkgs)
+        expected_output = [
+            "openai_agents",
+            "pycairo",
+            "pyobjc_core",
+            "pyobjc_framework_Cocoa",
+            "pyobjc_framework_Quartz",
+        ]
         self.assertEqual(actual_output, expected_output)
 
     def test_get_pkg_names_maps_google_scholar(self):
-        pkgs = ["google_scholar_py"]
+        """
+        Test that google_scholar_py maps to scrape-google-scholar-py
+        """
+        self.assertEqual(pipreqs.get_pkg_names(["google_scholar_py"]), ["scrape-google-scholar-py"])
+
+    def test_get_pkg_names_maps_utility_packages(self):
+        """
+        Test that attr and docx map to attrs and python-docx, not the tiny
+        attr decorator lib or the abandoned docx package on PyPI
+        """
+        self.assertEqual(pipreqs.get_pkg_names(["attr", "docx"]), ["attrs", "python-docx"])
+
+    def test_get_pkg_names_maps_scientific_packages(self):
+        """
+        Test that skimage, Bio and mpl_toolkits map to the projects that
+        provide them, not the skimage 0.0 placeholder or the unrelated bio
+        """
+        actual_output = pipreqs.get_pkg_names(["skimage", "Bio", "mpl_toolkits"])
+        self.assertEqual(actual_output, ["biopython", "matplotlib", "scikit-image"])
+
+    def test_get_pkg_names_maps_to_maintained_packages(self):
+        """
+        Test that imports map to the real, maintained PyPI projects instead of
+        placeholder or abandoned forks
+        """
+        pkgs = ["bcrypt", "kazoo", "grpc", "talib", "scikitplot", "MySQLdb", "ffmpeg", "sonnet"]
         actual_output = pipreqs.get_pkg_names(pkgs)
-        expected_output = ["scrape-google-scholar-py"]
+        expected_output = ["bcrypt", "dm_sonnet", "ffmpeg_python", "grpcio", "kazoo", "mysqlclient"]
+        expected_output += ["scikit_plot", "TA_Lib"]
         self.assertEqual(actual_output, expected_output)
 
-    @patch("pipreqs.pipreqs.get_locally_installed_packages")
-    def test_get_import_local_matches_normalized_distribution_names(self, local_packages_mock):
-        local_packages_mock.return_value = [
-            {
-                "name": "scrape_google_scholar_py",
-                "version": "0.3.1",
-                "exports": ["google_scholar_py"],
-            }
+    def test_get_pkg_names_maps_django_apps(self):
+        """
+        Test that common Django apps map to their PyPI package names
+        """
+        pkgs = ["debug_toolbar", "bootstrap_datepicker_plus", "corsheaders"]
+        pkgs += ["django_filters", "allauth", "import_export"]
+        actual_output = pipreqs.get_pkg_names(pkgs)
+        expected_output = [
+            "django_allauth",
+            "django_bootstrap_datepicker_plus",
+            "django_cors_headers",
+            "django_debug_toolbar",
+            "django_filter",
+            "django_import_export",
         ]
+        self.assertEqual(actual_output, expected_output)
 
-        imports = pipreqs.get_import_local(["scrape-google-scholar-py"])
-
-        self.assertEqual(local_packages_mock.return_value, imports)
-
-    def test_get_missing_imports_matches_normalized_distribution_names(self):
-        candidates = ["scrape-google-scholar-py"]
-        local = [
-            {
-                "name": "scrape_google_scholar_py",
-                "version": "0.3.1",
-                "exports": ["google_scholar_py"],
-            }
-        ]
-
-        missing = pipreqs._get_missing_imports(candidates, local)
-
-        self.assertEqual([], missing)
+    def test_get_pkg_names_keeps_requests_lowercase(self):
+        self.assertEqual(pipreqs.get_pkg_names(["requests"]), ["requests"])
 
     def test_get_use_local_only(self):
         """
@@ -217,6 +436,77 @@ class TestPipreqs(unittest.TestCase):
         data = data.strip().split("\n")
         self.assertEqual(data, sorted(data))
 
+    FAKE_LOCAL = [
+        {"name": "opencv_python", "version": "4.9.0", "exports": ["cv2"]},
+        {"name": "pyyaml", "version": "6.0.1", "exports": ["_yaml", "yaml"]},
+    ]
+
+    @patch("pipreqs.pipreqs.get_locally_installed_packages", return_value=FAKE_LOCAL)
+    def test_get_import_local_normalizes_names(self, _):
+        """
+        Test that mapped names match installed packages regardless of case
+        and of -, _ or . separators, like pip does
+        """
+        result = pipreqs.get_import_local(["opencv-python", "PyYAML"])
+        self.assertEqual(sorted(p["name"] for p in result), ["opencv_python", "pyyaml"])
+
+    @patch("pipreqs.pipreqs.get_imports_info", return_value=[])
+    @patch("pipreqs.pipreqs.get_locally_installed_packages", return_value=FAKE_LOCAL)
+    def test_init_uses_local_version_for_mapped_names(self, _, imports_info):
+        """
+        Test that packages found locally under a differently spelled name
+        are not looked up on PyPI as well
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "app.py"), "w") as f:
+                f.write("import cv2\nimport yaml\n")
+            with patch("sys.stdout", new=StringIO()) as out:
+                pipreqs.init(
+                    {
+                        "<path>": project,
+                        "--savepath": None,
+                        "--print": True,
+                        "--use-local": None,
+                        "--force": True,
+                        "--proxy": None,
+                        "--pypi-server": None,
+                        "--diff": None,
+                        "--clean": None,
+                        "--mode": None,
+                    }
+                )
+        self.assertEqual(imports_info.call_args[0][0], [])
+        self.assertIn("opencv_python==4.9.0", out.getvalue())
+        self.assertIn("pyyaml==6.0.1", out.getvalue())
+
+    def test_init_rejects_path_that_is_not_a_directory(self):
+        """
+        Test that a missing path or a file path fails loudly instead of
+        reporting success with no requirements
+        """
+        with TemporaryDirectory() as temp_dir:
+            some_file = os.path.join(temp_dir, "main.py")
+            with open(some_file, "w") as f:
+                f.write("import requests\n")
+
+            for bad_path in (os.path.join(temp_dir, "missing"), some_file):
+                with self.assertRaises(SystemExit) as exit_info:
+                    pipreqs.init(
+                        {
+                            "<path>": bad_path,
+                            "--savepath": None,
+                            "--print": True,
+                            "--use-local": None,
+                            "--force": True,
+                            "--proxy": None,
+                            "--pypi-server": None,
+                            "--diff": None,
+                            "--clean": None,
+                            "--mode": None,
+                        }
+                    )
+                self.assertEqual(exit_info.exception.code, 1)
+
     def test_init_local_only(self):
         """
         Test that items listed in requirements.text are the same
@@ -242,6 +532,95 @@ class TestPipreqs(unittest.TestCase):
             for item in data:
                 item = item.strip().split("==")
                 self.assertTrue(item[0].lower() in self.local)
+
+    @patch("pipreqs.pipreqs.get_all_imports")
+    @patch("pipreqs.pipreqs.get_import_local")
+    def test_init_deduplicates_normalized_requirements(self, get_import_local_mock, get_all_imports_mock):
+        """
+        Test that equivalent package names are only written once.
+        """
+        get_all_imports_mock.return_value = ["yaml", "win32gui"]
+        get_import_local_mock.return_value = [
+            {"name": "PyYAML", "version": "6.0.2", "exports": ["yaml"]},
+            {"name": "pyyaml", "version": "6.0.2", "exports": ["yaml"]},
+            {"name": "pywin32", "version": "310", "exports": ["win32gui"]},
+            {"name": "pywin32", "version": "311", "exports": ["win32gui"]},
+        ]
+
+        pipreqs.init(
+            {
+                "<path>": self.project,
+                "--savepath": None,
+                "--print": False,
+                "--use-local": True,
+                "--force": True,
+                "--proxy": None,
+                "--pypi-server": None,
+                "--diff": None,
+                "--clean": None,
+                "--mode": None,
+            }
+        )
+
+        assert os.path.exists(self.requirements_path) == 1
+        with open(self.requirements_path, "r") as f:
+            data = f.read().splitlines()
+
+        self.assertEqual(["pywin32==310", "PyYAML==6.0.2"], data)
+
+    def test_compare_modules_matches_normalized_names(self):
+        """
+        Test that --diff/--clean don't flag a requirement as unused just
+        because it's spelled differently from the import (PyYAML vs pyyaml)
+        """
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            with open(requirements_path, "w") as f:
+                f.write("PyYAML==6.0\nopencv-python==4.12.0\nunused-package==1.0\n")
+
+            self.assertEqual(
+                pipreqs.compare_modules(
+                    requirements_path, [{"name": "pyyaml"}, {"name": "opencv_python"}]
+                ),
+                {"unused-package"},
+            )
+
+    @patch("pipreqs.pipreqs.get_all_imports")
+    @patch("pipreqs.pipreqs.get_import_local")
+    def test_init_clean_keeps_normalized_alias_requirements(
+        self, get_import_local_mock, get_all_imports_mock
+    ):
+        """
+        Test that --clean keeps raw requirement names before output deduplication.
+        """
+        get_all_imports_mock.return_value = ["cv2"]
+        get_import_local_mock.return_value = [
+            {"name": "opencv-python", "version": "4.12.0", "exports": ["cv2"]},
+            {"name": "opencv_python", "version": "4.12.0", "exports": ["cv2"]},
+        ]
+        with open(self.requirements_path, "w") as f:
+            f.write("opencv_python==4.12.0\nunused-package==1.0.0\n")
+
+        pipreqs.init(
+            {
+                "<path>": self.project,
+                "--savepath": None,
+                "--print": False,
+                "--use-local": True,
+                "--force": True,
+                "--proxy": None,
+                "--pypi-server": None,
+                "--diff": None,
+                "--clean": self.requirements_path,
+                "--mode": None,
+            }
+        )
+
+        with open(self.requirements_path, "r") as f:
+            data = f.read()
+
+        self.assertIn("opencv_python==4.12.0", data)
+        self.assertNotIn("unused-package", data)
 
     def test_init_savepath(self):
         """
@@ -295,6 +674,110 @@ class TestPipreqs(unittest.TestCase):
             data = f.read().lower()
             self.assertEqual(data, "should_not_be_overwritten")
 
+    def test_init_savepath_does_not_overwrite_existing_file_without_force(self):
+        """
+        Test that custom save paths are protected from accidental overwrite.
+        """
+        with open(self.alt_requirement_path, "w") as f:
+            f.write("should_not_be_overwritten")
+        pipreqs.init(
+            {
+                "<path>": self.project,
+                "--savepath": self.alt_requirement_path,
+                "--use-local": None,
+                "--force": None,
+                "--proxy": None,
+                "--pypi-server": None,
+                "--print": False,
+                "--diff": None,
+                "--clean": None,
+                "--mode": None,
+            }
+        )
+        assert os.path.exists(self.alt_requirement_path) == 1
+        with open(self.alt_requirement_path, "r") as f:
+            data = f.read().lower()
+            self.assertEqual(data, "should_not_be_overwritten")
+
+    def test_init_savepath_force_overwrites_existing_file(self):
+        """
+        Test that --force still allows overwriting a custom save path.
+        """
+        with open(self.alt_requirement_path, "w") as f:
+            f.write("should_be_overwritten")
+        pipreqs.init(
+            {
+                "<path>": self.project,
+                "--savepath": self.alt_requirement_path,
+                "--use-local": None,
+                "--force": True,
+                "--proxy": None,
+                "--pypi-server": None,
+                "--print": False,
+                "--diff": None,
+                "--clean": None,
+                "--mode": None,
+            }
+        )
+        assert os.path.exists(self.alt_requirement_path) == 1
+        with open(self.alt_requirement_path, "r") as f:
+            data = f.read().lower()
+            self.assertNotEqual(data, "should_be_overwritten")
+            for item in self.modules[:-3]:
+                self.assertTrue(item.lower() in data)
+            for item in self.modules2:
+                self.assertTrue(item.lower() in data)
+
+    @patch("pipreqs.pipreqs.diff")
+    @patch("pipreqs.pipreqs.get_all_imports", return_value=[])
+    def test_init_savepath_existing_file_does_not_block_diff(self, get_all_imports_mock, diff_mock):
+        """
+        Test that --savepath protection does not block --diff mode.
+        """
+        with open(self.alt_requirement_path, "w") as f:
+            f.write("already_exists")
+        pipreqs.init(
+            {
+                "<path>": self.project,
+                "--savepath": self.alt_requirement_path,
+                "--use-local": None,
+                "--force": None,
+                "--proxy": None,
+                "--pypi-server": None,
+                "--print": False,
+                "--diff": self.alt_requirement_path,
+                "--clean": None,
+                "--mode": None,
+            }
+        )
+        get_all_imports_mock.assert_called_once()
+        diff_mock.assert_called_once()
+
+    @patch("pipreqs.pipreqs.clean")
+    @patch("pipreqs.pipreqs.get_all_imports", return_value=[])
+    def test_init_savepath_existing_file_does_not_block_clean(self, get_all_imports_mock, clean_mock):
+        """
+        Test that --savepath protection does not block --clean mode.
+        """
+        with open(self.alt_requirement_path, "w") as f:
+            f.write("already_exists")
+        pipreqs.init(
+            {
+                "<path>": self.project,
+                "--savepath": self.alt_requirement_path,
+                "--use-local": None,
+                "--force": None,
+                "--proxy": None,
+                "--pypi-server": None,
+                "--print": False,
+                "--diff": None,
+                "--clean": self.alt_requirement_path,
+                "--mode": None,
+            }
+        )
+        get_all_imports_mock.assert_called_once()
+        clean_mock.assert_called_once()
+
     def test_get_import_name_without_alias(self):
         """
         Test that function get_name_without_alias()
@@ -325,6 +808,250 @@ class TestPipreqs(unittest.TestCase):
             },
         )
 
+    @staticmethod
+    def _simple_response(content_type, body, status_code=200):
+        response = Mock(status_code=status_code, reason="OK", headers={"Content-Type": content_type})
+        if "json" in content_type:
+            response.json.return_value = body
+        else:
+            response.text = body
+        return response
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_json(self, get_mock):
+        """
+        Test that a PEP 691 JSON simple index resolves the latest stable,
+        non-yanked release
+        """
+        get_mock.return_value = self._simple_response(
+            "application/vnd.pypi.simple.v1+json",
+            {
+                "name": "my-pkg",
+                "files": [
+                    {"filename": "my_pkg-1.2.0-py3-none-any.whl"},
+                    {"filename": "my-pkg-1.10.0.tar.gz"},
+                    {"filename": "my_pkg-1.11.0-py3-none-any.whl", "yanked": True},
+                    {"filename": "my_pkg-2.0.0rc1-py3-none-any.whl"},
+                ],
+            },
+        )
+        result = pipreqs.get_imports_info(["my_pkg"], pypi_server="https://example.org/api/pypi/simple/")
+
+        self.assertEqual(result, [{"name": "my_pkg", "version": "1.10.0"}])
+        url = get_mock.call_args[0][0]
+        self.assertEqual(url, "https://example.org/api/pypi/simple/my-pkg/")
+        self.assertIn("application/vnd.pypi.simple.v1+json", get_mock.call_args[1]["headers"]["Accept"])
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_html(self, get_mock):
+        """
+        Test that a PEP 503 HTML simple index works, with or without a
+        trailing slash on the server URL
+        """
+        get_mock.return_value = self._simple_response(
+            "text/html",
+            """<html><body>
+            <a href="../../packages/foo-0.9.tar.gz#sha256=1">foo-0.9.tar.gz</a>
+            <a href="../../packages/foo-1.0-py3-none-any.whl#sha256=2">foo-1.0-py3-none-any.whl</a>
+            <a href="../../packages/foo-1.1.tar.gz" data-yanked="">foo-1.1.tar.gz</a>
+            </body></html>""",
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple")
+        self.assertEqual(result, [{"name": "foo", "version": "1.0"}])
+        self.assertEqual(get_mock.call_args[0][0], "https://example.org/simple/foo/")
+
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://devpi.example.org/root/pypi/+simple/")
+        self.assertEqual(result, [{"name": "foo", "version": "1.0"}])
+        self.assertEqual(get_mock.call_args[0][0], "https://devpi.example.org/root/pypi/+simple/foo/")
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_missing_package(self, get_mock):
+        """
+        Test that packages missing from a simple index are skipped
+        """
+        get_mock.return_value = self._simple_response("text/html", "Not Found", status_code=404)
+        result = pipreqs.get_imports_info(["missing"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [])
+        self.assertEqual(get_mock.call_args[0][0], "https://example.org/simple/missing/")
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_without_usable_files(self, get_mock):
+        """
+        Test that a project whose files are all yanked or unparseable is skipped
+        """
+        get_mock.return_value = self._simple_response(
+            "application/vnd.pypi.simple.v1+json",
+            {"files": [{"filename": "foo-1.0.tar.gz", "yanked": "broken"}, {"filename": "foo.exe"}]},
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [])
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_json_api_still_used_for_non_simple_servers(self, get_mock):
+        """
+        Test that non-simple server URLs keep using the JSON API
+        """
+        get_mock.return_value = Mock(
+            status_code=200,
+            content='{"info": {"name": "foo", "version": "2.0", "package_url": "https://example.org/foo"},'
+            ' "releases": {"2.0": []}}',
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/pypi/")
+
+        self.assertEqual(result, [{"name": "foo", "version": "2.0"}])
+        self.assertEqual(get_mock.call_args[0][0], "https://example.org/pypi/foo/json")
+        self.assertNotIn("headers", get_mock.call_args[1])
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_json_api_error_status_is_skipped(self, get_mock):
+        """
+        Test that a non-200 JSON API response skips the package
+        """
+        get_mock.return_value = Mock(status_code=503, reason="Service Unavailable")
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/pypi/")
+        self.assertEqual(result, [])
+
+    @patch("pipreqs.pipreqs.platform.python_version", return_value="3.7.17")
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_json_api_skips_releases_for_newer_python(self, get_mock, _):
+        """
+        Test that the PyPI JSON API path picks the newest release that still
+        supports the running Python, not just the newest release
+        """
+        get_mock.return_value = Mock(
+            status_code=200,
+            content=json.dumps(
+                {
+                    "info": {"name": "foo", "version": "4.19.1", "package_url": "https://example.org/foo"},
+                    "releases": {
+                        "4.16.0": [{"requires_python": ">=3.7"}],
+                        "4.17.3": [{"requires_python": ">=3.7"}, {"requires_python": None}],
+                        "4.18.0": [{"requires_python": ">=3.7", "yanked": True}],
+                        "4.19.1": [{"requires_python": ">=3.8"}],
+                        "5.0.0a1": [{"requires_python": ">=3.7"}],
+                    },
+                }
+            ),
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/pypi/")
+        self.assertEqual(result, [{"name": "foo", "version": "4.17.3"}])
+
+    @patch("pipreqs.pipreqs.platform.python_version", return_value="3.6.15")
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_json_api_falls_back_to_latest_without_compatible_release(self, get_mock, _):
+        """
+        Test that the latest release is still used when nothing supports the
+        running Python
+        """
+        get_mock.return_value = Mock(
+            status_code=200,
+            content=json.dumps(
+                {
+                    "info": {"name": "foo", "version": "2.0", "package_url": "https://example.org/foo"},
+                    "releases": {"1.0": [{"requires_python": ">=3.8"}], "2.0": [{"requires_python": ">=3.9"}]},
+                }
+            ),
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/pypi/")
+        self.assertEqual(result, [{"name": "foo", "version": "2.0"}])
+
+    @patch("pipreqs.pipreqs.platform.python_version", return_value="3.7.17")
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_skips_files_for_newer_python(self, get_mock, _):
+        """
+        Test that requires-python on simple index files (JSON and HTML) is honoured
+        """
+        get_mock.return_value = self._simple_response(
+            "application/vnd.pypi.simple.v1+json",
+            {
+                "name": "foo",
+                "files": [
+                    {"filename": "foo-1.0-py3-none-any.whl", "requires-python": ">=3.6"},
+                    {"filename": "foo-1.1.tar.gz"},
+                    {"filename": "foo-2.0-py3-none-any.whl", "requires-python": ">=3.8"},
+                ],
+            },
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [{"name": "foo", "version": "1.1"}])
+
+        get_mock.return_value = self._simple_response(
+            "text/html",
+            """<a href="foo-1.0.tar.gz" data-requires-python="&gt;=3.6">foo-1.0.tar.gz</a>
+            <a href="foo-2.0.tar.gz" data-requires-python="&gt;=3.8">foo-2.0.tar.gz</a>""",
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [{"name": "foo", "version": "1.0"}])
+
+    def test_python_supported(self):
+        """
+        Test Requires-Python checks, including missing and broken specs
+        """
+        self.assertTrue(pipreqs._python_supported(None, "3.7.1"))
+        self.assertTrue(pipreqs._python_supported(">=3.7", "3.7.1"))
+        self.assertFalse(pipreqs._python_supported(">=3.8", "3.7.1"))
+        self.assertTrue(pipreqs._python_supported("not a spec", "3.7.1"))
+        self.assertTrue(pipreqs._python_supported(">=3.13", "3.14.0rc1"))
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_lookup_timeout_skips_package(self, get_mock):
+        """
+        Test that a timed out lookup is skipped instead of hanging or
+        crashing, and the remaining packages are still resolved
+        """
+        ok = Mock(
+            status_code=200,
+            content='{"info": {"name": "bar", "version": "1.0", "package_url": "https://example.org/bar"},'
+            ' "releases": {"1.0": []}}',
+        )
+        get_mock.side_effect = [requests.exceptions.ReadTimeout(), ok]
+
+        result = pipreqs.get_imports_info(["foo", "bar"], pypi_server="https://example.org/pypi/")
+
+        self.assertEqual(result, [{"name": "bar", "version": "1.0"}])
+        for call in get_mock.call_args_list:
+            self.assertEqual(call[1]["timeout"], pipreqs.PYPI_TIMEOUT)
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_timeout_skips_package(self, get_mock):
+        """
+        Test that simple index lookups use the timeout too
+        """
+        get_mock.side_effect = requests.exceptions.ConnectTimeout()
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [])
+        self.assertEqual(get_mock.call_args[1]["timeout"], pipreqs.PYPI_TIMEOUT)
+
+    def test_version_from_filename(self):
+        """
+        Test version extraction from wheel and sdist file names
+        """
+        cases = [
+            ("my_pkg-1.0-py3-none-any.whl", "1.0"),
+            ("my_pkg-1.0-1-cp312-cp312-manylinux_2_17_x86_64.whl", "1.0"),
+            ("my-pkg-2.0.tar.gz", "2.0"),
+            ("My.Pkg-3.0.zip", "3.0"),
+            ("other_pkg-9.9.tar.gz", None),
+            ("my_pkg-1.0.whl", None),
+            ("my_pkg.tar.gz", None),
+            ("my_pkg-1.0.exe", None),
+        ]
+        for filename, expected in cases:
+            with self.subTest(filename=filename):
+                self.assertEqual(pipreqs._version_from_filename(filename, "my-pkg"), expected)
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_prerelease_only(self, get_mock):
+        """
+        Test that a pre-release is used when no stable release exists
+        """
+        get_mock.return_value = self._simple_response(
+            "application/vnd.pypi.simple.v1+json",
+            {"files": [{"filename": "bar-0.1a1.tar.gz"}, {"filename": "bar-0.1a2.tar.gz"}]},
+        )
+        result = pipreqs.get_imports_info(["bar"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [{"name": "bar", "version": "0.1a2"}])
+
     def test_ignored_directory(self):
         """
         Test --ignore parameter
@@ -348,6 +1075,52 @@ class TestPipreqs(unittest.TestCase):
             data = f.read().lower()
             for item in ["click", "getpass"]:
                 self.assertFalse(item.lower() in data)
+
+    def test_get_all_imports_skips_default_ignored_directories(self):
+        """
+        Test that generated and environment directories are ignored by default.
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "main.py"), "w") as f:
+                f.write("import requests\n")
+
+            for directory in pipreqs.DEFAULT_IGNORE_DIRS:
+                ignored_path = os.path.join(project, directory)
+                os.makedirs(ignored_path)
+                with open(os.path.join(ignored_path, "ignored.py"), "w") as f:
+                    f.write("import click\n")
+
+            imports = pipreqs.get_all_imports(project)
+
+        self.assertIn("requests", imports)
+        self.assertNotIn("click", imports)
+
+    def test_get_all_imports_tool_cache_does_not_hide_package(self):
+        """
+        Test that a cache folder named after a package (mypy writes
+        .mypy_cache/<version>/requests/) doesn't make it look local, see #330
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "foo.py"), "w") as f:
+                f.write("import requests\n")
+            cache = os.path.join(project, ".mypy_cache", "3.10", "requests")
+            os.makedirs(cache)
+            with open(os.path.join(cache, "__init__.py"), "w") as f:
+                f.write("")
+
+            self.assertEqual(pipreqs.get_all_imports(project), ["requests"])
+
+    def test_get_all_imports_scans_build_and_dist_packages(self):
+        """
+        Test that real code in folders called build or dist is still scanned
+        """
+        with tempfile.TemporaryDirectory() as project:
+            for folder, module in (("src/build", "packaging"), ("dist", "numpy")):
+                os.makedirs(os.path.join(project, folder))
+                with open(os.path.join(project, folder, "__init__.py"), "w") as f:
+                    f.write("import {0}\n".format(module))
+
+            self.assertEqual(sorted(pipreqs.get_all_imports(project)), ["numpy", "packaging"])
 
     def test_dynamic_version_no_pin_scheme(self):
         """
@@ -498,6 +1271,39 @@ class TestPipreqs(unittest.TestCase):
             data = f.read().lower()
             self.assertTrue(cleaned_module not in data)
 
+    def test_diff_and_clean_read_utf8_requirements(self):
+        """
+        Test that requirements files are read as UTF-8 whatever the locale
+        is, so a non-ASCII comment doesn't break --diff or --clean on Windows
+        """
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            with open(requirements_path, "w", encoding="utf-8") as requirements:
+                requirements.write("# 项目依赖\ndocopt==0.6.2\nrequests==2.0\n")
+
+            self.assertEqual(
+                [r["name"] for r in pipreqs.parse_requirements(requirements_path)], ["docopt", "requests"]
+            )
+            pipreqs.clean(requirements_path, [{"name": "docopt"}])
+
+            with open(requirements_path, encoding="utf-8") as requirements:
+                self.assertEqual(requirements.read(), "# 项目依赖\ndocopt==0.6.2\n")
+
+    def test_clean_keeps_requirement_with_unused_name_prefix(self):
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            with open(requirements_path, "w") as requirements:
+                requirements.write(
+                    "invoice-tools==4.8.2\ninvoice-tools-pro==7.4.0\n"
+                )
+
+            pipreqs.clean(requirements_path, [{"name": "invoice-tools-pro"}])
+
+            with open(requirements_path, "r") as requirements:
+                self.assertEqual(
+                    requirements.read(), "invoice-tools-pro==7.4.0\n"
+                )
+
     def test_compare_modules(self):
         test_cases = [
             (self.empty_filepath, [], set()),  # both empty
@@ -628,6 +1434,20 @@ class TestPipreqs(unittest.TestCase):
                 parsed_requirements = pipreqs.parse_requirements(filename)
 
                 self.assertListEqual(parsed_requirements, expected_parsed_requirements)
+
+    def test_parse_requirements_ignores_whitespace_only_lines(self):
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            with open(requirements_path, "w") as requirements:
+                requirements.write("httpx==0.28.1\n   \n\t\nrich==13.9.4\n")
+
+            self.assertListEqual(
+                pipreqs.parse_requirements(requirements_path),
+                [
+                    {"name": "httpx", "version": "0.28.1"},
+                    {"name": "rich", "version": "13.9.4"},
+                ],
+            )
 
     @patch("sys.exit")
     def test_parse_requirements_handles_file_not_found(self, exit_mock):
