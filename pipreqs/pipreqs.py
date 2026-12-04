@@ -41,7 +41,10 @@ Options:
     --scan-notebooks      Look for imports in jupyter notebook files.
 """
 from contextlib import contextmanager
+import html
+import json
 import os
+import platform
 import sys
 import re
 import logging
@@ -49,6 +52,7 @@ import ast
 import traceback
 from docopt import docopt
 import requests
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 from yarg import json2package
 from yarg.exceptions import HTTPError
@@ -300,11 +304,13 @@ def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy
                 )
                 if response.status_code != 200:
                     raise HTTPError(status_code=response.status_code, reason=response.reason)
-                if hasattr(response.content, "decode"):
-                    data = json2package(response.content.decode())
-                else:
-                    data = json2package(response.content)
-                name, version, url = data.name, data.latest_release_id, data.pypi_url
+                content = response.content
+                if hasattr(content, "decode"):
+                    content = content.decode()
+                data = json2package(content)
+                releases = json.loads(content).get("releases") or {}
+                version = _latest_compatible_release(releases) or data.latest_release_id
+                name, url = data.name, data.pypi_url
         except HTTPError:
             logging.warning('Package "%s" does not exist or network problems', item)
             continue
@@ -370,6 +376,33 @@ def _latest_version(versions):
     return max(stable or parsed)[1]
 
 
+def _html_attr(attrs, name):
+    match = re.search(r'\b{0}\s*=\s*"([^"]*)"'.format(re.escape(name)), attrs)
+    return html.unescape(match.group(1)) if match else None
+
+
+def _python_supported(requires_python, python_version=None):
+    """Whether a Requires-Python spec allows the running (or given) Python."""
+    if not requires_python:
+        return True
+    try:
+        spec = SpecifierSet(requires_python)
+    except InvalidSpecifier:
+        return True
+    return spec.contains(python_version or platform.python_version(), prereleases=True)
+
+
+def _latest_compatible_release(releases, python_version=None):
+    """Newest release in a PyPI JSON ``releases`` dict that has a non-yanked
+    file supporting the given Python, or None if there isn't one."""
+    versions = [
+        version
+        for version, files in releases.items()
+        if any(not f.get("yanked") and _python_supported(f.get("requires_python"), python_version) for f in files)
+    ]
+    return _latest_version(versions)
+
+
 def _get_simple_index_info(item, pypi_server, proxy=None):
     """Resolve the latest version of a package from a PEP 503/691 simple index."""
     project = _normalize_name(item)
@@ -381,14 +414,21 @@ def _get_simple_index_info(item, pypi_server, proxy=None):
     if "json" in response.headers.get("Content-Type", ""):
         data = response.json()
         name = data.get("name", item)
-        filenames = [f["filename"] for f in data.get("files", []) if not f.get("yanked")]
+        files = [(f["filename"], f.get("requires-python")) for f in data.get("files", []) if not f.get("yanked")]
     else:
         name = item
         links = re.findall(r"<a\b([^>]*)>([^<]+)</a>", response.text, re.IGNORECASE)
-        filenames = [text.strip() for attrs, text in links if "data-yanked" not in attrs]
+        files = [
+            (text.strip(), _html_attr(attrs, "data-requires-python"))
+            for attrs, text in links
+            if "data-yanked" not in attrs
+        ]
 
-    versions = {_version_from_filename(f, project) for f in filenames}
+    versions = {_version_from_filename(f, project) for f, requires in files if _python_supported(requires)}
     version = _latest_version(versions - {None})
+    if version is None:
+        # Nothing claims to support this Python, so fall back to the newest release
+        version = _latest_version({_version_from_filename(f, project) for f, _ in files} - {None})
     if version is None:
         raise HTTPError(status_code=404, reason="No releases found")
     return name, version, url
