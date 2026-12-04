@@ -3,18 +3,22 @@ AG_fft_tools:agpy
 ANSI:pexpect
 Adafruit:Adafruit_Libraries
 App:Zope2
+AppKit:pyobjc_framework_Cocoa
 Asterisk:py_Asterisk
 BB_jekyll_hook:bitbucket_jekyll_hook
 Banzai:Banzai_NGS
 BeautifulSoupTests:BeautifulSoup
+Bio:biopython
 BioSQL:biopython
 BuildbotStatusShields:BuildbotEightStatusShields
 ComputedAttribute:ExtensionClass
+CoreFoundation:pyobjc_framework_Cocoa
 constraint:python-constraint
 Crypto:pycryptodome
 Cryptodome:pycryptodomex
 FSM:pexpect
 FiftyOneDegrees:51degrees_mobile_detector_v3_wrapper
+Foundation:pyobjc_framework_Cocoa
 functional:pyfunctional
 GeoBaseMain:GeoBasesDev
 GeoBases:GeoBasesDev
@@ -25,15 +29,17 @@ Kittens:astro_kittens
 Levenshtein:python_Levenshtein
 Lifetime:Zope2
 MethodObject:ExtensionClass
-MySQLdb:MySQL-python
+MySQLdb:mysqlclient
 OFS:Zope2
 OpenGL:PyOpenGL
 OpenSSL:pyOpenSSL
 PIL:Pillow
 Products:Zope2
+PyObjCTools:pyobjc_core
 PyWCSTools:astLib
 Pyxides:astro_pyxis
 QtCore:PySide
+Quartz:pyobjc_framework_Quartz
 S3:s3cmd
 SCons:pystick
 speech_recognition:SpeechRecognition
@@ -44,6 +50,7 @@ Testing:Zope2
 TopZooTools:topzootools
 TreeDisplay:DocumentTemplate
 WorkingWithDocumentConversion:aspose_pdf_java_for_python
+Xlib:python-xlib
 ZPublisher:Zope2
 ZServer:Zope2
 ZTUtils:Zope2
@@ -100,6 +107,7 @@ afpy:afpy.xap
 agatesql:agate_sql
 ageliaco:ageliaco.recipe.csvconfig
 agent_http:agent.http
+agents:openai_agents
 agora:Agora_Client
 agora:Agora_Fountain
 agora:Agora_Fragment
@@ -173,6 +181,7 @@ aliyunsdksts:aliyun_python_sdk_sts
 aliyunsdkubsms:aliyun_python_sdk_ubsms
 aliyunsdkyundun:aliyun_python_sdk_yundun
 allattachments:AllAttachmentsMacro
+allauth:django_allauth
 allocine:allocine_wrapper
 allowedsites:django_allowedsites
 alm:alm.solrindex
@@ -421,7 +430,6 @@ bashutils:Python_Bash_Utils
 basic_http:BasicHttp
 basil:basil_daq
 batchapps:azure_batch_apps
-bcrypt:python_bcrypt
 beaker:Beaker
 beetsplug:beets
 begin:begins
@@ -439,6 +447,7 @@ birdhousebuilder:birdhousebuilder.recipe.redis
 birdhousebuilder:birdhousebuilder.recipe.supervisor
 blender26-meshio:pymeshio
 bootstrap:BigJob
+bootstrap_datepicker_plus:django_bootstrap_datepicker_plus
 borg:borg.localrole
 bow:bagofwords
 bpdb:bpython
@@ -536,6 +545,7 @@ c2c_recipe_facts:c2c.recipe.facts
 cabalgata:cabalgata_silla_de_montar
 cabalgata:cabalgata_zookeeper
 cache_utils:django_cache_utils
+cairo:pycairo
 captcha:django_recaptcha
 cartridge:Cartridge
 cassandra:cassandra_driver
@@ -569,6 +579,7 @@ contracts:PyContracts
 coordination:BigJob
 copyreg:pies2overrides
 corebio:weblogo
+corsheaders:django_cors_headers
 couchapp:Couchapp
 couchdb:CouchDB
 couchdbcurl:couchdb_python_curl
@@ -590,6 +601,7 @@ dateutil:python_dateutil
 dawg:DAWG
 deb822:python_debian
 debian:python_debian
+debug_toolbar:django_debug_toolbar
 decouple:python-decouple
 demo:webunit
 demosongs:PySynth
@@ -603,6 +615,7 @@ discord:discord.py
 distribute_setup:ez_setup
 distutils2:Distutils2
 django:Django
+django_filters:django_filter
 django_hstore:amitu_hstore
 djangobower:django_bower
 djcelery:django_celery
@@ -645,6 +658,7 @@ fabric:Fabric
 faker:Faker
 fdpexpect:pexpect
 fedora:python_fedora
+ffmpeg:ffmpeg_python
 fias:ailove_django_fias
 fiftyone_degrees:51degrees_mobile_detector
 five:five.customerize
@@ -681,6 +695,7 @@ geraldo:Geraldo
 getenv:django_getenv
 geventwebsocket:gevent_websocket
 gflags:python_gflags
+gi:PyGObject
 git:GitPython
 github:PyGithub
 github3:github3.py
@@ -694,6 +709,7 @@ grapheneapi:graphenelib
 greplin:scales
 gridfs:pymongo
 grokcore:grokcore.component
+grpc:grpcio
 gslib:gsutil
 hamcrest:PyHamcrest
 harpy:HARPy
@@ -715,6 +731,7 @@ i99fix:199Fix
 igraph:python_igraph
 imdb:IMDbPY
 impala:impyla
+import_export:django_import_export
 inmemorystorage:ambition_inmemorystorage
 ipaddress:backport_ipaddress
 jaraco:jaraco.timing
@@ -733,7 +750,6 @@ jstools:aino_jstools
 jupyterpip:jupyter_pip
 jwt:PyJWT
 kafka:kafka-python
-kazoo:asana_kazoo
 kernprof:line_profiler
 keyczar:python_keyczar
 keyedcache:django_keyedcache
@@ -805,6 +821,7 @@ mongoalchemy:MongoAlchemy
 monthdelta:MonthDelta
 mopidy:Mopidy
 mopytools:MoPyTools
+mpl_toolkits:matplotlib
 mptt:django_mptt
 mpv:python-mpv
 mrbob:mr.bob
@@ -812,6 +829,7 @@ msgpack:msgpack_python
 mutations:aino_mutations
 mws:amazon_mws
 mysql:mysql_connector_repackaged
+nacl:PyNaCl
 native_tags:django_native_tags
 ndg:ndg_httpsclient
 nereid:trytond_nereid
@@ -822,6 +840,7 @@ nester:bssm_pythonSig
 novaclient:python_novaclient
 oauth2_provider:alauda_django_oauth
 oauth2client:oauth2client
+objc:pyobjc_core
 odf:odfpy
 ometa:Parsley
 openid:python_openid
@@ -849,6 +868,7 @@ picasso:anderson.picasso
 picklefield:django-picklefield
 pilot:BigJob
 pivotal:pivotal_py
+pkg_resources:setuptools
 play_wav:PySynth
 playhouse:peewee
 plivoxml:plivo
@@ -998,7 +1018,7 @@ recaptcha_works:django_recaptcha_works
 relstorage:RelStorage
 reportapi:django_reportapi
 reprlib:pies2overrides
-requests:Requests
+requests:requests
 requirements:requirements_parser
 rest_framework:djangorestframework
 restclient:py_restclient
@@ -1020,6 +1040,7 @@ sasstests:libsass
 sassutils:libsass
 sayhi:alex_sayhi
 scalrtools:scalr
+scikitplot:scikit_plot
 scikits:scikits.talkbox
 scratch:scratchpy
 screen:pexpect
@@ -1028,6 +1049,7 @@ sdict:dict.sorted
 sdk_updater:android_sdk_updater
 sekizai:django_sekizai
 sendfile:pysendfile
+sentry_sdk:sentry-sdk
 serial:pyserial
 setuputils:astor
 shapefile:pyshp
@@ -1049,6 +1071,7 @@ sockjs:sockjs_tornado
 socks:SocksiPy_branch
 solr:solrpy
 solution:Solution
+sonnet:dm_sonnet
 sorl:sorl_thumbnail
 south:South
 sphinx:Sphinx
@@ -1068,6 +1091,7 @@ swiftclient:python_swiftclient
 sx:pisa
 tabix:pytabix
 taggit:django_taggit
+talib:TA_Lib
 tasksitter:cerebrod
 tastypie:django_tastypie
 teamcity:teamcity_messages
@@ -1132,11 +1156,13 @@ wheezy:wheezy.core
 wheezy:wheezy.http
 wikklytext:tiddlywebwiki
 winreg:future
+win32gui:pywin32
 winrm:pywinrm
 workflow:Alfred_Workflow
 wsmeext:WSME
 wtforms:WTForms
 wtfpeewee:wtf_peewee
+wx:wxPython
 xdg:pyxdg
 xdist:pytest_xdist
 xmldsig:pysaml2

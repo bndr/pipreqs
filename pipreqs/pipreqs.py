@@ -12,7 +12,9 @@ Arguments:
 
 Options:
     --use-local           Use ONLY local package info instead of querying PyPI.
-    --pypi-server <url>   Use custom PyPi server.
+    --pypi-server <url>   Use custom PyPi server. Both the JSON API
+                          (e.g. https://pypi.org/pypi/) and simple index
+                          URLs ending in /simple/ are supported.
     --proxy <url>         Use Proxy, parameter will be passed to requests
                           library. You can also just set the environments
                           parameter in your terminal:
@@ -26,7 +28,7 @@ Options:
     --savepath <file>     Save the list of requirements in the given file
     --print               Output the list of requirements in the standard
                           output
-    --force               Overwrite existing requirements.txt
+    --force               Overwrite existing requirements file
     --diff <file>         Compare modules in requirements.txt to project
                           imports
     --clean <file>        Clean up requirements.txt by removing modules
@@ -39,14 +41,20 @@ Options:
     --scan-notebooks      Look for imports in jupyter notebook files.
 """
 from contextlib import contextmanager
+import html
+import json
 import os
+import platform
 import sys
 import re
 import logging
 import ast
 import traceback
+import tokenize
 from docopt import docopt
 import requests
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
 from yarg import json2package
 from yarg.exceptions import HTTPError
 
@@ -54,6 +62,31 @@ from pipreqs import __version__
 
 REGEXP = [re.compile(r"^import (.+)$"), re.compile(r"^from ((?!\.+).*?) import (?:.*)$")]
 DEFAULT_EXTENSIONS = [".py", ".pyw"]
+# Matched by folder name at any depth, so only list names that are never real
+# packages: "build" or "dist" would hide e.g. pypa/build's src/build.
+DEFAULT_IGNORE_DIRS = [
+    ".bzr",
+    ".direnv",
+    ".eggs",
+    ".git",
+    ".hg",
+    ".ipynb_checkpoints",
+    ".mypy_cache",
+    ".nox",
+    ".pants.d",
+    ".pytest_cache",
+    ".pytype",
+    ".ruff_cache",
+    ".svn",
+    ".tox",
+    ".venv",
+    "__pycache__",
+    "__pypackages__",
+    "buck-out",
+    "env",
+    "node_modules",
+    "venv",
+]
 
 scan_noteboooks = False
 
@@ -89,7 +122,12 @@ def _open(filename=None, mode="r"):
         else:
             raise ValueError("Invalid mode for file: {}".format(mode))
     else:
-        file = open(filename, mode)
+        # newline="" keeps the "\n" we write from being turned into "\r\n"
+        # on Windows, so the generated requirements.txt uses LF everywhere.
+        if "b" in mode:
+            file = open(filename, mode)
+        else:
+            file = open(filename, mode, newline="", encoding="utf-8")
 
     try:
         yield file
@@ -98,21 +136,48 @@ def _open(filename=None, mode="r"):
             file.close()
 
 
+# Namespace packages shared by many distributions, where the top-level name
+# alone doesn't say which package is needed.
+NAMESPACE_PARENTS = ("google", "google.cloud")
+GOOGLE_PACKAGES = {
+    "protobuf": "protobuf",
+    "auth": "google_auth",
+    "oauth2": "google_auth",
+    "api_core": "google_api_core",
+    "generativeai": "google_generativeai",
+    "genai": "google_genai",
+}
+# google.cloud.<module> whose distribution isn't simply google-cloud-<module>
+GOOGLE_CLOUD_PACKAGES = {
+    "secretmanager": "google_cloud_secret_manager",
+    "resourcemanager": "google_cloud_resource_manager",
+}
+
+
+def get_import_package(name):
+    """Reduce a dotted import to the name used to look up its package.
+
+    Normally that's the top-level module (``django.conf`` -> ``django``), but
+    for the google namespace it is the distribution, e.g.
+    ``google.cloud.storage`` -> ``google_cloud_storage``. Anything not
+    recognised falls back to the top-level name.
+    """
+    parts = name.split(".")
+    if parts[0] != "google" or len(parts) < 2:
+        return parts[0]
+    if parts[1] == "cloud" and len(parts) > 2 and parts[2].isidentifier():
+        # Strip API version suffixes: pubsub_v1 -> pubsub, vision_v1p3beta1 -> vision
+        module = re.sub(r"_v\d+\w*$", "", parts[2])
+        return GOOGLE_CLOUD_PACKAGES.get(module, "google_cloud_" + module)
+    return GOOGLE_PACKAGES.get(parts[1], parts[0])
+
+
 def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links=True, ignore_errors=False):
     imports = set()
     raw_imports = set()
+    import_sources = {}
     candidates = []
-    ignore_dirs = [
-        ".hg",
-        ".svn",
-        ".git",
-        ".tox",
-        "__pycache__",
-        "env",
-        "venv",
-        ".venv",
-        ".ipynb_checkpoints",
-    ]
+    ignore_dirs = DEFAULT_IGNORE_DIRS[:]
 
     if extra_ignore_dirs:
         ignore_dirs_parsed = []
@@ -138,12 +203,22 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
             try:
                 contents = read_file_content(file_name, encoding)
                 tree = ast.parse(contents)
+                file_imports = set()
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Import):
                         for subnode in node.names:
-                            raw_imports.add(subnode.name)
+                            file_imports.add(subnode.name)
                     elif isinstance(node, ast.ImportFrom):
-                        raw_imports.add(node.module)
+                        if node.module in NAMESPACE_PARENTS and not node.level:
+                            # ``from google.cloud import storage``: the package is in the names
+                            for subnode in node.names:
+                                file_imports.add("{0}.{1}".format(node.module, subnode.name))
+                        else:
+                            file_imports.add(node.module)
+                raw_imports |= file_imports
+                for name in file_imports:
+                    if name:
+                        import_sources.setdefault(get_import_package(name), set()).add(file_name)
             except Exception as exc:
                 if ignore_errors:
                     traceback.print_exc()
@@ -159,17 +234,21 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
         # statement was as ``from . import X``
         # Cleanup: We only want to first part of the import.
         # Ex: from django.conf --> django.conf. But we only want django
-        # as an import.
-        cleaned_name, _, _ = name.partition(".")
-        imports.add(cleaned_name)
+        # as an import. Namespace packages such as google.cloud.* are the
+        # exception, see get_import_package.
+        imports.add(get_import_package(name))
 
     packages = imports - (set(candidates) & imports)
     logging.debug("Found packages: {0}".format(packages))
 
-    with open(join("stdlib"), "r") as f:
+    with open(join("stdlib"), "r", encoding="utf-8") as f:
         data = {x.strip() for x in f}
 
-    return list(packages - data)
+    packages -= data
+    for name in sorted(packages, key=str.lower):
+        logging.debug('Import "%s" found in: %s', name, ", ".join(sorted(import_sources.get(name, ()))))
+
+    return list(packages)
 
 
 def get_file_extensions():
@@ -178,7 +257,11 @@ def get_file_extensions():
 
 def read_file_content(file_name: str, encoding="utf-8"):
     if file_ext_is_allowed(file_name, DEFAULT_EXTENSIONS):
-        with open(file_name, "r", encoding=encoding) as f:
+        if encoding == "utf-8":
+            f = tokenize.open(file_name)
+        else:
+            f = open(file_name, "r", encoding=encoding)
+        with f:
             contents = f.read()
     elif file_ext_is_allowed(file_name, [".ipynb"]) and scan_noteboooks:
         contents = ipynb_2_py(file_name, encoding=encoding)
@@ -227,6 +310,25 @@ def output_requirements(imports, symbol):
     generate_requirements_file("-", imports, symbol)
 
 
+def _deduplicate_imports(imports):
+    result = []
+    seen = {}
+
+    for item in imports:
+        name = item["name"]
+        key = _normalize_name(name)
+        if key in seen:
+            existing = result[seen[key]]
+            if not existing["version"] and item["version"]:
+                result[seen[key]] = item
+            continue
+
+        seen[key] = len(result)
+        result.append(item)
+
+    return result
+
+
 def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy=None):
     result = []
 
@@ -236,28 +338,142 @@ def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy
                 'Import named "%s" not found locally. ' "Trying to resolve it at the PyPI server.",
                 item,
             )
-            response = requests.get("{0}{1}/json".format(pypi_server, item), proxies=proxy)
-            if response.status_code == 200:
-                if hasattr(response.content, "decode"):
-                    data = json2package(response.content.decode())
-                else:
-                    data = json2package(response.content)
-            elif response.status_code >= 300:
-                raise HTTPError(status_code=response.status_code, reason=response.reason)
+            if _is_simple_index(pypi_server):
+                name, version, url = _get_simple_index_info(item, pypi_server, proxy)
+            else:
+                response = requests.get(
+                    "{0}{1}/json".format(pypi_server, item), proxies=proxy, timeout=PYPI_TIMEOUT
+                )
+                if response.status_code != 200:
+                    raise HTTPError(status_code=response.status_code, reason=response.reason)
+                content = response.content
+                if hasattr(content, "decode"):
+                    content = content.decode()
+                data = json2package(content)
+                releases = json.loads(content).get("releases") or {}
+                version = _latest_compatible_release(releases) or data.latest_release_id
+                name, url = data.name, data.pypi_url
         except HTTPError:
             logging.warning('Package "%s" does not exist or network problems', item)
+            continue
+        except requests.exceptions.Timeout:
+            logging.warning('Timed out looking up "%s" on the package index, skipping it', item)
             continue
         logging.warning(
             'Import named "%s" was resolved to "%s:%s" package (%s).\n'
             "Please, verify manually the final list of requirements.txt "
             "to avoid possible dependency confusions.",
             item,
-            data.name,
-            data.latest_release_id,
-            data.pypi_url,
+            name,
+            version,
+            url,
         )
-        result.append({"name": item, "version": data.latest_release_id})
+        result.append({"name": item, "version": version})
     return result
+
+
+# Seconds to wait for the package index before giving up on a lookup, so a
+# slow or flaky connection can't hang pipreqs forever.
+PYPI_TIMEOUT = 30
+
+SIMPLE_INDEX_ACCEPT = "application/vnd.pypi.simple.v1+json, text/html;q=0.1"
+SDIST_EXTENSIONS = (".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".zip")
+
+
+def _is_simple_index(pypi_server):
+    # pypi.org, Artifactory and Nexus use /simple/, devpi uses /+simple/
+    return re.search(r"[/+]simple$", pypi_server.rstrip("/")) is not None
+
+
+def _normalize_name(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _version_from_filename(filename, project):
+    """Return the version encoded in a wheel or sdist file name, or None."""
+    if filename.endswith(".whl"):
+        parts = filename[: -len(".whl")].split("-")
+        return parts[1] if len(parts) >= 5 else None
+    for ext in SDIST_EXTENSIONS:
+        if filename.endswith(ext):
+            stem = filename[: -len(ext)]
+            if "-" not in stem:
+                return None
+            name, version = stem.rsplit("-", 1)
+            return version if _normalize_name(name) == project else None
+    return None
+
+
+def _latest_version(versions):
+    """Pick the highest stable version, falling back to pre-releases."""
+    parsed = []
+    for v in versions:
+        try:
+            parsed.append((Version(v), v))
+        except InvalidVersion:
+            continue
+    if not parsed:
+        return None
+    stable = [p for p in parsed if not p[0].is_prerelease]
+    return max(stable or parsed)[1]
+
+
+def _html_attr(attrs, name):
+    match = re.search(r'\b{0}\s*=\s*"([^"]*)"'.format(re.escape(name)), attrs)
+    return html.unescape(match.group(1)) if match else None
+
+
+def _python_supported(requires_python, python_version=None):
+    """Whether a Requires-Python spec allows the running (or given) Python."""
+    if not requires_python:
+        return True
+    try:
+        spec = SpecifierSet(requires_python)
+    except InvalidSpecifier:
+        return True
+    return spec.contains(python_version or platform.python_version(), prereleases=True)
+
+
+def _latest_compatible_release(releases, python_version=None):
+    """Newest release in a PyPI JSON ``releases`` dict that has a non-yanked
+    file supporting the given Python, or None if there isn't one."""
+    versions = [
+        version
+        for version, files in releases.items()
+        if any(not f.get("yanked") and _python_supported(f.get("requires_python"), python_version) for f in files)
+    ]
+    return _latest_version(versions)
+
+
+def _get_simple_index_info(item, pypi_server, proxy=None):
+    """Resolve the latest version of a package from a PEP 503/691 simple index."""
+    project = _normalize_name(item)
+    url = "{0}/{1}/".format(pypi_server.rstrip("/"), project)
+    response = requests.get(url, headers={"Accept": SIMPLE_INDEX_ACCEPT}, proxies=proxy, timeout=PYPI_TIMEOUT)
+    if response.status_code != 200:
+        raise HTTPError(status_code=response.status_code, reason=response.reason)
+
+    if "json" in response.headers.get("Content-Type", ""):
+        data = response.json()
+        name = data.get("name", item)
+        files = [(f["filename"], f.get("requires-python")) for f in data.get("files", []) if not f.get("yanked")]
+    else:
+        name = item
+        links = re.findall(r"<a\b([^>]*)>([^<]+)</a>", response.text, re.IGNORECASE)
+        files = [
+            (text.strip(), _html_attr(attrs, "data-requires-python"))
+            for attrs, text in links
+            if "data-yanked" not in attrs
+        ]
+
+    versions = {_version_from_filename(f, project) for f, requires in files if _python_supported(requires)}
+    version = _latest_version(versions - {None})
+    if version is None:
+        # Nothing claims to support this Python, so fall back to the newest release
+        version = _latest_version({_version_from_filename(f, project) for f, _ in files} - {None})
+    if version is None:
+        raise HTTPError(status_code=404, reason="No releases found")
+    return name, version, url
 
 
 def get_locally_installed_packages(encoding="utf-8"):
@@ -305,12 +521,15 @@ def get_import_local(imports, encoding="utf-8"):
     local = get_locally_installed_packages()
     result = []
     for item in imports:
-        # search through local packages
+        # Compare normalized names: the mapping says "opencv-python" or
+        # "Jinja2" while the dist-info folder is opencv_python / jinja2.
+        key = _normalize_name(item)
         for package in local:
             # if candidate import name matches export name
             # or candidate import name equals to the package name
             # append it to the result
-            if item in package["exports"] or item == package["name"]:
+            names = [package["name"]] + package["exports"]
+            if key in (_normalize_name(name) for name in names):
                 result.append(package)
 
     # removing duplicates of package/version
@@ -333,7 +552,7 @@ def get_pkg_names(pkgs):
 
     """
     result = set()
-    with open(join("mapping"), "r") as f:
+    with open(join("mapping"), "r", encoding="utf-8") as f:
         data = dict(x.strip().split(":") for x in f)
     for pkg in pkgs:
         # Look up the mapped requirement. If a mapping isn't found,
@@ -380,7 +599,7 @@ def parse_requirements(file_):
     delim = ["<", ">", "=", "!", "~"]
 
     try:
-        f = open(file_, "r")
+        f = open(file_, "r", encoding="utf-8")
     except FileNotFoundError:
         print(f"File {file_} was not found. Please, fix it and run again.")
         sys.exit(1)
@@ -389,7 +608,7 @@ def parse_requirements(file_):
         raise error
     else:
         try:
-            data = [x.strip() for x in f.readlines() if x != "\n"]
+            data = [x.strip() for x in f.readlines() if x.strip()]
         finally:
             f.close()
 
@@ -427,9 +646,12 @@ def compare_modules(file_, imports):
     """
     modules = parse_requirements(file_)
 
-    imports = [imports[i]["name"] for i in range(len(imports))]
-    modules = [modules[i]["name"] for i in range(len(modules))]
-    modules_not_imported = set(modules) - set(imports)
+    # Compare names the way pip does, so PyYAML in the file matches a pyyaml
+    # import. The file's own spelling is returned so clean() can find the line.
+    imported = {_normalize_name(item["name"]) for item in imports}
+    modules_not_imported = {
+        module["name"] for module in modules if _normalize_name(module["name"]) not in imported
+    }
 
     return modules_not_imported
 
@@ -452,11 +674,12 @@ def clean(file_, imports):
         logging.info("Nothing to clean in " + file_)
         return
 
-    re_remove = re.compile("|".join(modules_not_imported))
+    names = "|".join(re.escape(module) for module in modules_not_imported)
+    re_remove = re.compile(r"^(?:{})(?=[<>=!~\s]|$)".format(names))
     to_write = []
 
     try:
-        f = open(file_, "r+")
+        f = open(file_, "r+", encoding="utf-8")
     except OSError:
         logging.error("Failed on file: {}".format(file_))
         raise
@@ -516,20 +739,24 @@ def init(args):
         encoding = "utf-8"
     if input_path is None:
         input_path = os.path.abspath(os.curdir)
+    if not os.path.isdir(input_path):
+        logging.error(f"The path '{input_path}' is not a directory. Please provide a directory path.")
+        sys.exit(1)
 
     if extra_ignore_dirs:
         extra_ignore_dirs = extra_ignore_dirs.split(",")
 
-    path = (
-        args["--savepath"] if args["--savepath"] else os.path.join(input_path, "requirements.txt")
-    )
+    savepath = args.get("--savepath")
+    path = savepath if savepath else os.path.join(input_path, "requirements.txt")
     if (
-        not args["--print"]
-        and not args["--savepath"]
-        and not args["--force"]
+        not args.get("--print")
+        and not args.get("--diff")
+        and not args.get("--clean")
+        and path != "-"
+        and not args.get("--force")
         and os.path.exists(path)
     ):
-        logging.warning("requirements.txt already exists, " "use --force to overwrite it")
+        logging.warning("%s already exists, use --force to overwrite it", path)
         return
 
     candidates = get_all_imports(
@@ -560,19 +787,13 @@ def init(args):
         # the list of exported modules, installed locally
         # and the package name is not in the list of local module names
         # it add to difference
-        difference = [
-            x
-            for x in candidates
-            if
-            # aggregate all export lists into one
-            # flatten the list
-            # check if candidate is in exports
-            x.lower() not in [y for x in local for y in x["exports"]] and
-            # check if candidate is package names
-            x.lower() not in [x["name"] for x in local]
-        ]
+        found_locally = {_normalize_name(name) for package in local for name in [package["name"]] + package["exports"]}
+        difference = [x for x in candidates if _normalize_name(x) not in found_locally]
 
         imports = local + get_imports_info(difference, proxy=proxy, pypi_server=pypi_server)
+    # The same package can be installed in more than one place on sys.path;
+    # keep the first hit, which is the copy Python imports.
+    imports = _deduplicate_imports(imports)
     # sort imports based on lowercase name of package, similar to `pip freeze`.
     imports = sorted(imports, key=lambda x: x["name"].lower())
 
