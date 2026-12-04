@@ -62,6 +62,31 @@ from pipreqs import __version__
 
 REGEXP = [re.compile(r"^import (.+)$"), re.compile(r"^from ((?!\.+).*?) import (?:.*)$")]
 DEFAULT_EXTENSIONS = [".py", ".pyw"]
+# Matched by folder name at any depth, so only list names that are never real
+# packages: "build" or "dist" would hide e.g. pypa/build's src/build.
+DEFAULT_IGNORE_DIRS = [
+    ".bzr",
+    ".direnv",
+    ".eggs",
+    ".git",
+    ".hg",
+    ".ipynb_checkpoints",
+    ".mypy_cache",
+    ".nox",
+    ".pants.d",
+    ".pytest_cache",
+    ".pytype",
+    ".ruff_cache",
+    ".svn",
+    ".tox",
+    ".venv",
+    "__pycache__",
+    "__pypackages__",
+    "buck-out",
+    "env",
+    "node_modules",
+    "venv",
+]
 
 scan_noteboooks = False
 
@@ -149,17 +174,7 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
     raw_imports = set()
     import_sources = {}
     candidates = []
-    ignore_dirs = [
-        ".hg",
-        ".svn",
-        ".git",
-        ".tox",
-        "__pycache__",
-        "env",
-        "venv",
-        ".venv",
-        ".ipynb_checkpoints",
-    ]
+    ignore_dirs = DEFAULT_IGNORE_DIRS[:]
 
     if extra_ignore_dirs:
         ignore_dirs_parsed = []

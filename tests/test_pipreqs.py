@@ -11,6 +11,7 @@ Tests for `pipreqs` module.
 from io import StringIO
 from tempfile import TemporaryDirectory
 import logging
+import tempfile
 from unittest.mock import patch, Mock
 import unittest
 import json
@@ -19,7 +20,6 @@ import re
 import requests
 import subprocess
 import sys
-import tempfile
 import warnings
 
 from pipreqs import __version__, pipreqs
@@ -905,6 +905,52 @@ class TestPipreqs(unittest.TestCase):
             data = f.read().lower()
             for item in ["click", "getpass"]:
                 self.assertFalse(item.lower() in data)
+
+    def test_get_all_imports_skips_default_ignored_directories(self):
+        """
+        Test that generated and environment directories are ignored by default.
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "main.py"), "w") as f:
+                f.write("import requests\n")
+
+            for directory in pipreqs.DEFAULT_IGNORE_DIRS:
+                ignored_path = os.path.join(project, directory)
+                os.makedirs(ignored_path)
+                with open(os.path.join(ignored_path, "ignored.py"), "w") as f:
+                    f.write("import click\n")
+
+            imports = pipreqs.get_all_imports(project)
+
+        self.assertIn("requests", imports)
+        self.assertNotIn("click", imports)
+
+    def test_get_all_imports_tool_cache_does_not_hide_package(self):
+        """
+        Test that a cache folder named after a package (mypy writes
+        .mypy_cache/<version>/requests/) doesn't make it look local, see #330
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "foo.py"), "w") as f:
+                f.write("import requests\n")
+            cache = os.path.join(project, ".mypy_cache", "3.10", "requests")
+            os.makedirs(cache)
+            with open(os.path.join(cache, "__init__.py"), "w") as f:
+                f.write("")
+
+            self.assertEqual(pipreqs.get_all_imports(project), ["requests"])
+
+    def test_get_all_imports_scans_build_and_dist_packages(self):
+        """
+        Test that real code in folders called build or dist is still scanned
+        """
+        with tempfile.TemporaryDirectory() as project:
+            for folder, module in (("src/build", "packaging"), ("dist", "numpy")):
+                os.makedirs(os.path.join(project, folder))
+                with open(os.path.join(project, folder, "__init__.py"), "w") as f:
+                    f.write("import {0}\n".format(module))
+
+            self.assertEqual(sorted(pipreqs.get_all_imports(project)), ["numpy", "packaging"])
 
     def test_dynamic_version_no_pin_scheme(self):
         """
