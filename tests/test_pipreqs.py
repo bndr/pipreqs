@@ -122,6 +122,58 @@ class TestPipreqs(unittest.TestCase):
         )
         self.assertFalse(any('Import "time"' in line for line in source_logs))
 
+    def test_get_import_package(self):
+        """
+        Test that dotted imports reduce to their top-level module, except for
+        the google namespace where the distribution comes from deeper parts
+        """
+        cases = [
+            ("django.conf", "django"),
+            ("requests", "requests"),
+            ("google.cloud.storage", "google_cloud_storage"),
+            ("google.cloud.pubsub_v1", "google_cloud_pubsub"),
+            ("google.cloud.vision_v1p3beta1.types", "google_cloud_vision"),
+            ("google.cloud.secretmanager", "google_cloud_secret_manager"),
+            ("google.cloud.*", "google"),
+            ("google.cloud", "google"),
+            ("google.protobuf.json_format", "protobuf"),
+            ("google.oauth2.service_account", "google_auth"),
+            ("google.genai", "google_genai"),
+            ("google.colab", "google"),
+            ("google", "google"),
+        ]
+        for name, expected in cases:
+            with self.subTest(name=name):
+                self.assertEqual(pipreqs.get_import_package(name), expected)
+
+    def test_get_all_imports_google_namespace(self):
+        """
+        Test that every import style for google namespace packages resolves
+        to the right distribution, and the bare namespace isn't added
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "app.py"), "w") as f:
+                f.write(
+                    "from google.cloud import storage, bigquery as bq\n"
+                    "from google.cloud.translate_v2 import Client\n"
+                    "import google.cloud.firestore\n"
+                    "from google import genai\n"
+                    "from google.protobuf import json_format\n"
+                )
+            imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(
+            sorted(imports),
+            [
+                "google_cloud_bigquery",
+                "google_cloud_firestore",
+                "google_cloud_storage",
+                "google_cloud_translate",
+                "google_genai",
+                "protobuf",
+            ],
+        )
+
     def test_get_all_imports_logs_every_source_file(self):
         """
         Test that an import used in several files lists all of them, dotted
