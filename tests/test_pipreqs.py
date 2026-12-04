@@ -343,6 +343,13 @@ class TestPipreqs(unittest.TestCase):
         ]
         self.assertEqual(actual_output, expected_output)
 
+    def test_get_pkg_names_maps_utility_packages(self):
+        """
+        Test that attr and docx map to attrs and python-docx, not the tiny
+        attr decorator lib or the abandoned docx package on PyPI
+        """
+        self.assertEqual(pipreqs.get_pkg_names(["attr", "docx"]), ["attrs", "python-docx"])
+
     def test_get_pkg_names_maps_scientific_packages(self):
         """
         Test that skimage, Bio and mpl_toolkits map to the projects that
