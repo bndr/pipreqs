@@ -6,6 +6,7 @@ authors = [
     { name = "Vadim Kravcenko", email = "vadim.kravcenko@gmail.com" }
 ]
 maintainers = [
+    {name = "Srinivas Chippagiri", email = "cvas22@gmail.com"},
     {name = "Jonas Eschle", email = "jonas.eschle@gmail.com"}
 ]
 license = "Apache-2.0"
@@ -34,6 +35,7 @@ dependencies = [
 notebook = [
     "nbconvert>=7.11.0",
     "ipython>=8.12.3",
+    "packaging>=20.0",
 ]
 dev = [
     "flake8>=6.1.0",
