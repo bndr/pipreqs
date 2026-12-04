@@ -12,6 +12,7 @@ from io import StringIO
 import logging
 from unittest.mock import patch, Mock
 import unittest
+import json
 import os
 import re
 import requests
@@ -578,6 +579,88 @@ class TestPipreqs(unittest.TestCase):
         get_mock.return_value = Mock(status_code=503, reason="Service Unavailable")
         result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/pypi/")
         self.assertEqual(result, [])
+
+    @patch("pipreqs.pipreqs.platform.python_version", return_value="3.7.17")
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_json_api_skips_releases_for_newer_python(self, get_mock, _):
+        """
+        Test that the PyPI JSON API path picks the newest release that still
+        supports the running Python, not just the newest release
+        """
+        get_mock.return_value = Mock(
+            status_code=200,
+            content=json.dumps(
+                {
+                    "info": {"name": "foo", "version": "4.19.1", "package_url": "https://example.org/foo"},
+                    "releases": {
+                        "4.16.0": [{"requires_python": ">=3.7"}],
+                        "4.17.3": [{"requires_python": ">=3.7"}, {"requires_python": None}],
+                        "4.18.0": [{"requires_python": ">=3.7", "yanked": True}],
+                        "4.19.1": [{"requires_python": ">=3.8"}],
+                        "5.0.0a1": [{"requires_python": ">=3.7"}],
+                    },
+                }
+            ),
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/pypi/")
+        self.assertEqual(result, [{"name": "foo", "version": "4.17.3"}])
+
+    @patch("pipreqs.pipreqs.platform.python_version", return_value="3.6.15")
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_json_api_falls_back_to_latest_without_compatible_release(self, get_mock, _):
+        """
+        Test that the latest release is still used when nothing supports the
+        running Python
+        """
+        get_mock.return_value = Mock(
+            status_code=200,
+            content=json.dumps(
+                {
+                    "info": {"name": "foo", "version": "2.0", "package_url": "https://example.org/foo"},
+                    "releases": {"1.0": [{"requires_python": ">=3.8"}], "2.0": [{"requires_python": ">=3.9"}]},
+                }
+            ),
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/pypi/")
+        self.assertEqual(result, [{"name": "foo", "version": "2.0"}])
+
+    @patch("pipreqs.pipreqs.platform.python_version", return_value="3.7.17")
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_skips_files_for_newer_python(self, get_mock, _):
+        """
+        Test that requires-python on simple index files (JSON and HTML) is honoured
+        """
+        get_mock.return_value = self._simple_response(
+            "application/vnd.pypi.simple.v1+json",
+            {
+                "name": "foo",
+                "files": [
+                    {"filename": "foo-1.0-py3-none-any.whl", "requires-python": ">=3.6"},
+                    {"filename": "foo-1.1.tar.gz"},
+                    {"filename": "foo-2.0-py3-none-any.whl", "requires-python": ">=3.8"},
+                ],
+            },
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [{"name": "foo", "version": "1.1"}])
+
+        get_mock.return_value = self._simple_response(
+            "text/html",
+            """<a href="foo-1.0.tar.gz" data-requires-python="&gt;=3.6">foo-1.0.tar.gz</a>
+            <a href="foo-2.0.tar.gz" data-requires-python="&gt;=3.8">foo-2.0.tar.gz</a>""",
+        )
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [{"name": "foo", "version": "1.0"}])
+
+    def test_python_supported(self):
+        """
+        Test Requires-Python checks, including missing and broken specs
+        """
+        self.assertTrue(pipreqs._python_supported(None, "3.7.1"))
+        self.assertTrue(pipreqs._python_supported(">=3.7", "3.7.1"))
+        self.assertFalse(pipreqs._python_supported(">=3.8", "3.7.1"))
+        self.assertTrue(pipreqs._python_supported("not a spec", "3.7.1"))
+        self.assertTrue(pipreqs._python_supported(">=3.13", "3.14.0rc1"))
 
     @patch("pipreqs.pipreqs.requests.get")
     def test_lookup_timeout_skips_package(self, get_mock):
