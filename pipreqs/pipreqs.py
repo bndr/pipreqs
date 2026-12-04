@@ -103,6 +103,42 @@ def _open(filename=None, mode="r"):
             file.close()
 
 
+# Namespace packages shared by many distributions, where the top-level name
+# alone doesn't say which package is needed.
+NAMESPACE_PARENTS = ("google", "google.cloud")
+GOOGLE_PACKAGES = {
+    "protobuf": "protobuf",
+    "auth": "google_auth",
+    "oauth2": "google_auth",
+    "api_core": "google_api_core",
+    "generativeai": "google_generativeai",
+    "genai": "google_genai",
+}
+# google.cloud.<module> whose distribution isn't simply google-cloud-<module>
+GOOGLE_CLOUD_PACKAGES = {
+    "secretmanager": "google_cloud_secret_manager",
+    "resourcemanager": "google_cloud_resource_manager",
+}
+
+
+def get_import_package(name):
+    """Reduce a dotted import to the name used to look up its package.
+
+    Normally that's the top-level module (``django.conf`` -> ``django``), but
+    for the google namespace it is the distribution, e.g.
+    ``google.cloud.storage`` -> ``google_cloud_storage``. Anything not
+    recognised falls back to the top-level name.
+    """
+    parts = name.split(".")
+    if parts[0] != "google" or len(parts) < 2:
+        return parts[0]
+    if parts[1] == "cloud" and len(parts) > 2 and parts[2].isidentifier():
+        # Strip API version suffixes: pubsub_v1 -> pubsub, vision_v1p3beta1 -> vision
+        module = re.sub(r"_v\d+\w*$", "", parts[2])
+        return GOOGLE_CLOUD_PACKAGES.get(module, "google_cloud_" + module)
+    return GOOGLE_PACKAGES.get(parts[1], parts[0])
+
+
 def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links=True, ignore_errors=False):
     imports = set()
     raw_imports = set()
@@ -150,11 +186,16 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
                         for subnode in node.names:
                             file_imports.add(subnode.name)
                     elif isinstance(node, ast.ImportFrom):
-                        file_imports.add(node.module)
+                        if node.module in NAMESPACE_PARENTS and not node.level:
+                            # ``from google.cloud import storage``: the package is in the names
+                            for subnode in node.names:
+                                file_imports.add("{0}.{1}".format(node.module, subnode.name))
+                        else:
+                            file_imports.add(node.module)
                 raw_imports |= file_imports
                 for name in file_imports:
                     if name:
-                        import_sources.setdefault(name.partition(".")[0], set()).add(file_name)
+                        import_sources.setdefault(get_import_package(name), set()).add(file_name)
             except Exception as exc:
                 if ignore_errors:
                     traceback.print_exc()
@@ -170,9 +211,9 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
         # statement was as ``from . import X``
         # Cleanup: We only want to first part of the import.
         # Ex: from django.conf --> django.conf. But we only want django
-        # as an import.
-        cleaned_name, _, _ = name.partition(".")
-        imports.add(cleaned_name)
+        # as an import. Namespace packages such as google.cloud.* are the
+        # exception, see get_import_package.
+        imports.add(get_import_package(name))
 
     packages = imports - (set(candidates) & imports)
     logging.debug("Found packages: {0}".format(packages))
