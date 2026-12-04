@@ -426,6 +426,34 @@ class TestPipreqs(unittest.TestCase):
         self.assertIn("opencv_python==4.9.0", out.getvalue())
         self.assertIn("pyyaml==6.0.1", out.getvalue())
 
+    def test_init_rejects_path_that_is_not_a_directory(self):
+        """
+        Test that a missing path or a file path fails loudly instead of
+        reporting success with no requirements
+        """
+        with TemporaryDirectory() as temp_dir:
+            some_file = os.path.join(temp_dir, "main.py")
+            with open(some_file, "w") as f:
+                f.write("import requests\n")
+
+            for bad_path in (os.path.join(temp_dir, "missing"), some_file):
+                with self.assertRaises(SystemExit) as exit_info:
+                    pipreqs.init(
+                        {
+                            "<path>": bad_path,
+                            "--savepath": None,
+                            "--print": True,
+                            "--use-local": None,
+                            "--force": True,
+                            "--proxy": None,
+                            "--pypi-server": None,
+                            "--diff": None,
+                            "--clean": None,
+                            "--mode": None,
+                        }
+                    )
+                self.assertEqual(exit_info.exception.code, 1)
+
     def test_init_local_only(self):
         """
         Test that items listed in requirements.text are the same
