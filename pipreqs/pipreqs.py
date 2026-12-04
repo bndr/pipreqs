@@ -92,7 +92,9 @@ def _open(filename=None, mode="r"):
         else:
             raise ValueError("Invalid mode for file: {}".format(mode))
     else:
-        file = open(filename, mode)
+        # newline="" keeps the "\n" we write from being turned into "\r\n"
+        # on Windows, so the generated requirements.txt uses LF everywhere.
+        file = open(filename, mode, newline="")
 
     try:
         yield file
