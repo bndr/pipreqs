@@ -237,6 +237,31 @@ class TestPipreqs(unittest.TestCase):
         self.assertIn("numpy", imports)
         self.assertNotIn("my_pkg", imports)
 
+    def test_get_all_imports_reads_extensionless_python_scripts(self):
+        """
+        Test that scripts without an extension are scanned when their shebang
+        runs python, and other extensionless files are left alone
+        """
+        with tempfile.TemporaryDirectory() as project:
+            os.mkdir(os.path.join(project, "bin"))
+            files = {
+                os.path.join("bin", "fetch"): "#!/usr/bin/env python3\nimport requests\n",
+                os.path.join("bin", "deploy"): "#!/bin/sh\nimport numpy\n",
+                os.path.join("bin", "legacy"): "#!/usr/bin/python\nprint 'hi'\nimport yaml\n",
+                "Makefile": "all:\n\tpython -c 'import flask'\n",
+            }
+            for name, text in files.items():
+                with open(os.path.join(project, name), "w") as f:
+                    f.write(text)
+
+            logging.disable(logging.NOTSET)
+            self.addCleanup(logging.disable, logging.CRITICAL)
+            with self.assertLogs(level="WARNING") as logs:
+                imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(imports, ["requests"])
+        self.assertIn("legacy", "\n".join(logs.output))
+
     def test_get_all_imports_keeps_nested_sibling_packages_local(self):
         """
         Test that a package next to a script in a subfolder (app/main.py
