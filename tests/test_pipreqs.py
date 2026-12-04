@@ -293,9 +293,9 @@ class TestPipreqs(unittest.TestCase):
             self.assertEqual(get_version(), "unknown")
 
     def test_get_pkg_names(self):
-        pkgs = ["jury", "Japan", "camel", "Caroline"]
+        pkgs = ["jury", "Japan", "camel", "Caroline", "win32gui"]
         actual_output = pipreqs.get_pkg_names(pkgs)
-        expected_output = ["camel", "Caroline", "Japan", "jury"]
+        expected_output = ["camel", "Caroline", "Japan", "jury", "pywin32"]
         self.assertEqual(actual_output, expected_output)
 
     def test_get_pkg_names_maps_import_names(self):
