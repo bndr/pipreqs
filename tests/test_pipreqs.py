@@ -343,6 +343,12 @@ class TestPipreqs(unittest.TestCase):
         ]
         self.assertEqual(actual_output, expected_output)
 
+    def test_get_pkg_names_maps_google_scholar(self):
+        """
+        Test that google_scholar_py maps to scrape-google-scholar-py
+        """
+        self.assertEqual(pipreqs.get_pkg_names(["google_scholar_py"]), ["scrape-google-scholar-py"])
+
     def test_get_pkg_names_maps_utility_packages(self):
         """
         Test that attr and docx map to attrs and python-docx, not the tiny

@@ -704,6 +704,7 @@ github3:github3.py
 gitpy:git_py
 globusonline:globusonline_transfer_api_client
 google:protobuf
+google_scholar_py:scrape-google-scholar-py
 googleapiclient:google_api_python_client
 grace-dizmo:grace_dizmo
 grammar:anovelmous_grammar
