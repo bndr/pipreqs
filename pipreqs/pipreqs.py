@@ -62,6 +62,8 @@ from pipreqs import __version__
 
 REGEXP = [re.compile(r"^import (.+)$"), re.compile(r"^from ((?!\.+).*?) import (?:.*)$")]
 DEFAULT_EXTENSIONS = [".py", ".pyw"]
+# Matched by folder name at any depth, so only list names that are never real
+# packages: "build" or "dist" would hide e.g. pypa/build's src/build.
 DEFAULT_IGNORE_DIRS = [
     ".bzr",
     ".direnv",
@@ -72,16 +74,15 @@ DEFAULT_IGNORE_DIRS = [
     ".mypy_cache",
     ".nox",
     ".pants.d",
+    ".pytest_cache",
     ".pytype",
+    ".ruff_cache",
     ".svn",
     ".tox",
     ".venv",
     "__pycache__",
     "__pypackages__",
-    "_build",
     "buck-out",
-    "build",
-    "dist",
     "env",
     "node_modules",
     "venv",

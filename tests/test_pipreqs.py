@@ -20,7 +20,6 @@ import re
 import requests
 import subprocess
 import sys
-import tempfile
 import warnings
 
 from pipreqs import __version__, pipreqs
@@ -925,6 +924,33 @@ class TestPipreqs(unittest.TestCase):
 
         self.assertIn("requests", imports)
         self.assertNotIn("click", imports)
+
+    def test_get_all_imports_tool_cache_does_not_hide_package(self):
+        """
+        Test that a cache folder named after a package (mypy writes
+        .mypy_cache/<version>/requests/) doesn't make it look local, see #330
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "foo.py"), "w") as f:
+                f.write("import requests\n")
+            cache = os.path.join(project, ".mypy_cache", "3.10", "requests")
+            os.makedirs(cache)
+            with open(os.path.join(cache, "__init__.py"), "w") as f:
+                f.write("")
+
+            self.assertEqual(pipreqs.get_all_imports(project), ["requests"])
+
+    def test_get_all_imports_scans_build_and_dist_packages(self):
+        """
+        Test that real code in folders called build or dist is still scanned
+        """
+        with tempfile.TemporaryDirectory() as project:
+            for folder, module in (("src/build", "packaging"), ("dist", "numpy")):
+                os.makedirs(os.path.join(project, folder))
+                with open(os.path.join(project, folder, "__init__.py"), "w") as f:
+                    f.write("import {0}\n".format(module))
+
+            self.assertEqual(sorted(pipreqs.get_all_imports(project)), ["numpy", "packaging"])
 
     def test_dynamic_version_no_pin_scheme(self):
         """
