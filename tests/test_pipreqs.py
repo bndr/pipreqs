@@ -332,6 +332,14 @@ class TestPipreqs(unittest.TestCase):
         ]
         self.assertEqual(actual_output, expected_output)
 
+    def test_get_pkg_names_maps_scientific_packages(self):
+        """
+        Test that skimage, Bio and mpl_toolkits map to the projects that
+        provide them, not the skimage 0.0 placeholder or the unrelated bio
+        """
+        actual_output = pipreqs.get_pkg_names(["skimage", "Bio", "mpl_toolkits"])
+        self.assertEqual(actual_output, ["biopython", "matplotlib", "scikit-image"])
+
     def test_get_pkg_names_maps_to_maintained_packages(self):
         """
         Test that imports map to the real, maintained PyPI projects instead of
