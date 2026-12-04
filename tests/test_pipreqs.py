@@ -1101,6 +1101,24 @@ class TestPipreqs(unittest.TestCase):
             data = f.read().lower()
             self.assertTrue(cleaned_module not in data)
 
+    def test_diff_and_clean_read_utf8_requirements(self):
+        """
+        Test that requirements files are read as UTF-8 whatever the locale
+        is, so a non-ASCII comment doesn't break --diff or --clean on Windows
+        """
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            with open(requirements_path, "w", encoding="utf-8") as requirements:
+                requirements.write("# 项目依赖\ndocopt==0.6.2\nrequests==2.0\n")
+
+            self.assertEqual(
+                [r["name"] for r in pipreqs.parse_requirements(requirements_path)], ["docopt", "requests"]
+            )
+            pipreqs.clean(requirements_path, [{"name": "docopt"}])
+
+            with open(requirements_path, encoding="utf-8") as requirements:
+                self.assertEqual(requirements.read(), "# 项目依赖\ndocopt==0.6.2\n")
+
     def test_clean_keeps_requirement_with_unused_name_prefix(self):
         with TemporaryDirectory() as temp_dir:
             requirements_path = os.path.join(temp_dir, "requirements.txt")
