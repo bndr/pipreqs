@@ -310,6 +310,25 @@ def output_requirements(imports, symbol):
     generate_requirements_file("-", imports, symbol)
 
 
+def _deduplicate_imports(imports):
+    result = []
+    seen = {}
+
+    for item in imports:
+        name = item["name"]
+        key = _normalize_name(name)
+        if key in seen:
+            existing = result[seen[key]]
+            if not existing["version"] and item["version"]:
+                result[seen[key]] = item
+            continue
+
+        seen[key] = len(result)
+        result.append(item)
+
+    return result
+
+
 def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy=None):
     result = []
 
@@ -627,9 +646,12 @@ def compare_modules(file_, imports):
     """
     modules = parse_requirements(file_)
 
-    imports = [imports[i]["name"] for i in range(len(imports))]
-    modules = [modules[i]["name"] for i in range(len(modules))]
-    modules_not_imported = set(modules) - set(imports)
+    # Compare names the way pip does, so PyYAML in the file matches a pyyaml
+    # import. The file's own spelling is returned so clean() can find the line.
+    imported = {_normalize_name(item["name"]) for item in imports}
+    modules_not_imported = {
+        module["name"] for module in modules if _normalize_name(module["name"]) not in imported
+    }
 
     return modules_not_imported
 
@@ -769,6 +791,9 @@ def init(args):
         difference = [x for x in candidates if _normalize_name(x) not in found_locally]
 
         imports = local + get_imports_info(difference, proxy=proxy, pypi_server=pypi_server)
+    # The same package can be installed in more than one place on sys.path;
+    # keep the first hit, which is the copy Python imports.
+    imports = _deduplicate_imports(imports)
     # sort imports based on lowercase name of package, similar to `pip freeze`.
     imports = sorted(imports, key=lambda x: x["name"].lower())
 
