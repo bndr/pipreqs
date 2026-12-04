@@ -6,6 +6,7 @@ authors = [
     { name = "Vadim Kravcenko", email = "vadim.kravcenko@gmail.com" }
 ]
 maintainers = [
+    {name = "Srinivas Chippagiri", email = "cvas22@gmail.com"},
     {name = "Jonas Eschle", email = "jonas.eschle@gmail.com"}
 ]
 license = "Apache-2.0"
@@ -24,13 +25,15 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
-requires-python = ">=3.9, <3.14"
+requires-python = ">=3.9, <3.15"
 dependencies = [
     "yarg>=0.1.9",
     "docopt>=0.6.2",
     "nbconvert>=7.11.0",
     "ipython>=8.12.3",
+    "packaging>=20.0",
 ]
 [project.optional-dependencies]
 dev = [
