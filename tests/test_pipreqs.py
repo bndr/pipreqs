@@ -579,6 +579,35 @@ class TestPipreqs(unittest.TestCase):
         result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/pypi/")
         self.assertEqual(result, [])
 
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_lookup_timeout_skips_package(self, get_mock):
+        """
+        Test that a timed out lookup is skipped instead of hanging or
+        crashing, and the remaining packages are still resolved
+        """
+        ok = Mock(
+            status_code=200,
+            content='{"info": {"name": "bar", "version": "1.0", "package_url": "https://example.org/bar"},'
+            ' "releases": {"1.0": []}}',
+        )
+        get_mock.side_effect = [requests.exceptions.ReadTimeout(), ok]
+
+        result = pipreqs.get_imports_info(["foo", "bar"], pypi_server="https://example.org/pypi/")
+
+        self.assertEqual(result, [{"name": "bar", "version": "1.0"}])
+        for call in get_mock.call_args_list:
+            self.assertEqual(call[1]["timeout"], pipreqs.PYPI_TIMEOUT)
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_simple_index_timeout_skips_package(self, get_mock):
+        """
+        Test that simple index lookups use the timeout too
+        """
+        get_mock.side_effect = requests.exceptions.ConnectTimeout()
+        result = pipreqs.get_imports_info(["foo"], pypi_server="https://example.org/simple/")
+        self.assertEqual(result, [])
+        self.assertEqual(get_mock.call_args[1]["timeout"], pipreqs.PYPI_TIMEOUT)
+
     def test_version_from_filename(self):
         """
         Test version extraction from wheel and sdist file names

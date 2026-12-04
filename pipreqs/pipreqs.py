@@ -295,7 +295,9 @@ def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy
             if _is_simple_index(pypi_server):
                 name, version, url = _get_simple_index_info(item, pypi_server, proxy)
             else:
-                response = requests.get("{0}{1}/json".format(pypi_server, item), proxies=proxy)
+                response = requests.get(
+                    "{0}{1}/json".format(pypi_server, item), proxies=proxy, timeout=PYPI_TIMEOUT
+                )
                 if response.status_code != 200:
                     raise HTTPError(status_code=response.status_code, reason=response.reason)
                 if hasattr(response.content, "decode"):
@@ -305,6 +307,9 @@ def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy
                 name, version, url = data.name, data.latest_release_id, data.pypi_url
         except HTTPError:
             logging.warning('Package "%s" does not exist or network problems', item)
+            continue
+        except requests.exceptions.Timeout:
+            logging.warning('Timed out looking up "%s" on the package index, skipping it', item)
             continue
         logging.warning(
             'Import named "%s" was resolved to "%s:%s" package (%s).\n'
@@ -318,6 +323,10 @@ def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy
         result.append({"name": item, "version": version})
     return result
 
+
+# Seconds to wait for the package index before giving up on a lookup, so a
+# slow or flaky connection can't hang pipreqs forever.
+PYPI_TIMEOUT = 30
 
 SIMPLE_INDEX_ACCEPT = "application/vnd.pypi.simple.v1+json, text/html;q=0.1"
 SDIST_EXTENSIONS = (".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".zip")
@@ -365,7 +374,7 @@ def _get_simple_index_info(item, pypi_server, proxy=None):
     """Resolve the latest version of a package from a PEP 503/691 simple index."""
     project = _normalize_name(item)
     url = "{0}/{1}/".format(pypi_server.rstrip("/"), project)
-    response = requests.get(url, headers={"Accept": SIMPLE_INDEX_ACCEPT}, proxies=proxy)
+    response = requests.get(url, headers={"Accept": SIMPLE_INDEX_ACCEPT}, proxies=proxy, timeout=PYPI_TIMEOUT)
     if response.status_code != 200:
         raise HTTPError(status_code=response.status_code, reason=response.reason)
 
