@@ -14,11 +14,15 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                os: [ubuntu-24.04, windows-latest, macos-latest]
-                python-version: ['3.9', '3.10', '3.11', '3.12', '3.13']
-                exclude:
+                os: [ubuntu-24.04]
+                python-version: ['3.9', '3.10', '3.11', '3.12', '3.13', 'pypy-3.11']
+                # Every Python version on Linux, plus the newest on Windows and
+                # macOS to catch platform bugs (encodings, line endings, paths).
+                include:
+                    - os: windows-latest
+                      python-version: '3.13'
                     - os: macos-latest
-                      python-version: '3.9'
+                      python-version: '3.13'
 
         steps:
             - name: Checkout repository
