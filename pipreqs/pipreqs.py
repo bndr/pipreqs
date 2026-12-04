@@ -41,6 +41,7 @@ Options:
     --scan-notebooks      Look for imports in jupyter notebook files.
 """
 from contextlib import contextmanager
+import importlib.metadata
 import html
 import json
 import os
@@ -476,44 +477,62 @@ def _get_simple_index_info(item, pypi_server, proxy=None):
     return name, version, url
 
 
+def _top_level_modules_from_dist(dist):
+    """Return top-level module names from top_level.txt or dist.files (RECORD)."""
+    top_level = dist.read_text("top_level.txt")
+    if top_level:
+        return [m.strip() for m in top_level.strip().splitlines() if m.strip()]
+
+    modules = []
+    seen = set()
+    for file in dist.files or ():
+        parts = file.parts
+        if not parts:
+            continue
+        top = parts[0]
+        if top.endswith((".dist-info", ".egg-info", ".data")):
+            continue
+        if len(parts) == 1:
+            if not top.endswith((".py", ".pyd", ".so")):
+                continue
+            top = top.split(".")[0]
+        # skip scripts installed outside site-packages (../../bin/foo) and
+        # caches like __pycache__, which aren't importable top-level names
+        if top.startswith((".", "__")):
+            continue
+        if top and top not in seen:
+            seen.add(top)
+            modules.append(top)
+    return modules
+
+
 def get_locally_installed_packages(encoding="utf-8"):
     packages = []
-    ignore = ["tests", "_tests", "egg", "EGG", "info"]
-    for path in sys.path:
-        for root, dirs, files in os.walk(path):
-            for item in files:
-                if "top_level" in item:
-                    item = os.path.join(root, item)
-                    with open(item, "r", encoding=encoding) as f:
-                        package = root.split(os.sep)[-1].split("-")
-                        try:
-                            top_level_modules = f.read().strip().split("\n")
-                        except:  # NOQA
-                            # TODO: What errors do we intend to suppress here?
-                            continue
+    seen = set()
+    ignore = {"tests", "_tests", "egg", "EGG", "info"}
+    for dist in importlib.metadata.distributions():
+        name = dist.metadata.get("Name") or getattr(dist, "name", None)
+        if not name or name in ignore:
+            continue
+        version = dist.version
+        # distributions() follows sys.path order, so the first copy of a
+        # package is the one Python imports; skip any later duplicates
+        key = _normalize_name(name)
+        if key in seen:
+            continue
+        seen.add(key)
 
-                        # filter off explicitly ignored top-level modules
-                        # such as test, egg, etc.
-                        filtered_top_level_modules = list()
-
-                        for module in top_level_modules:
-                            if (module not in ignore) and (package[0] not in ignore):
-                                # append exported top level modules to the list
-                                filtered_top_level_modules.append(module)
-
-                        version = None
-                        if len(package) > 1:
-                            version = package[1].replace(".dist", "").replace(".egg", "")
-
-                        # append package: top_level_modules pairs
-                        # instead of top_level_module: package pairs
-                        packages.append(
-                            {
-                                "name": package[0],
-                                "version": version,
-                                "exports": filtered_top_level_modules,
-                            }
-                        )
+        top_level_modules = _top_level_modules_from_dist(dist)
+        filtered_top_level_modules = [
+            module for module in top_level_modules if module not in ignore
+        ]
+        packages.append(
+            {
+                "name": name,
+                "version": version,
+                "exports": filtered_top_level_modules,
+            }
+        )
     return packages
 
 
