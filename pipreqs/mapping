@@ -1061,6 +1061,7 @@ sockjs:sockjs_tornado
 socks:SocksiPy_branch
 solr:solrpy
 solution:Solution
+sonnet:dm_sonnet
 sorl:sorl_thumbnail
 south:South
 sphinx:Sphinx

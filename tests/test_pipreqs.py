@@ -290,9 +290,10 @@ class TestPipreqs(unittest.TestCase):
         Test that imports map to the real, maintained PyPI projects instead of
         placeholder or abandoned forks
         """
-        pkgs = ["bcrypt", "kazoo", "grpc", "talib", "scikitplot", "MySQLdb", "ffmpeg"]
+        pkgs = ["bcrypt", "kazoo", "grpc", "talib", "scikitplot", "MySQLdb", "ffmpeg", "sonnet"]
         actual_output = pipreqs.get_pkg_names(pkgs)
-        expected_output = ["bcrypt", "ffmpeg_python", "grpcio", "kazoo", "mysqlclient", "scikit_plot", "TA_Lib"]
+        expected_output = ["bcrypt", "dm_sonnet", "ffmpeg_python", "grpcio", "kazoo", "mysqlclient"]
+        expected_output += ["scikit_plot", "TA_Lib"]
         self.assertEqual(actual_output, expected_output)
 
     def test_get_pkg_names_maps_django_apps(self):
