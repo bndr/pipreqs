@@ -369,6 +369,49 @@ class TestPipreqs(unittest.TestCase):
         data = data.strip().split("\n")
         self.assertEqual(data, sorted(data))
 
+    FAKE_LOCAL = [
+        {"name": "opencv_python", "version": "4.9.0", "exports": ["cv2"]},
+        {"name": "pyyaml", "version": "6.0.1", "exports": ["_yaml", "yaml"]},
+    ]
+
+    @patch("pipreqs.pipreqs.get_locally_installed_packages", return_value=FAKE_LOCAL)
+    def test_get_import_local_normalizes_names(self, _):
+        """
+        Test that mapped names match installed packages regardless of case
+        and of -, _ or . separators, like pip does
+        """
+        result = pipreqs.get_import_local(["opencv-python", "PyYAML"])
+        self.assertEqual(sorted(p["name"] for p in result), ["opencv_python", "pyyaml"])
+
+    @patch("pipreqs.pipreqs.get_imports_info", return_value=[])
+    @patch("pipreqs.pipreqs.get_locally_installed_packages", return_value=FAKE_LOCAL)
+    def test_init_uses_local_version_for_mapped_names(self, _, imports_info):
+        """
+        Test that packages found locally under a differently spelled name
+        are not looked up on PyPI as well
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "app.py"), "w") as f:
+                f.write("import cv2\nimport yaml\n")
+            with patch("sys.stdout", new=StringIO()) as out:
+                pipreqs.init(
+                    {
+                        "<path>": project,
+                        "--savepath": None,
+                        "--print": True,
+                        "--use-local": None,
+                        "--force": True,
+                        "--proxy": None,
+                        "--pypi-server": None,
+                        "--diff": None,
+                        "--clean": None,
+                        "--mode": None,
+                    }
+                )
+        self.assertEqual(imports_info.call_args[0][0], [])
+        self.assertIn("opencv_python==4.9.0", out.getvalue())
+        self.assertIn("pyyaml==6.0.1", out.getvalue())
+
     def test_init_local_only(self):
         """
         Test that items listed in requirements.text are the same

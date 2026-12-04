@@ -479,12 +479,15 @@ def get_import_local(imports, encoding="utf-8"):
     local = get_locally_installed_packages()
     result = []
     for item in imports:
-        # search through local packages
+        # Compare normalized names: the mapping says "opencv-python" or
+        # "Jinja2" while the dist-info folder is opencv_python / jinja2.
+        key = _normalize_name(item)
         for package in local:
             # if candidate import name matches export name
             # or candidate import name equals to the package name
             # append it to the result
-            if item in package["exports"] or item == package["name"]:
+            names = [package["name"]] + package["exports"]
+            if key in (_normalize_name(name) for name in names):
                 result.append(package)
 
     # removing duplicates of package/version
@@ -734,17 +737,8 @@ def init(args):
         # the list of exported modules, installed locally
         # and the package name is not in the list of local module names
         # it add to difference
-        difference = [
-            x
-            for x in candidates
-            if
-            # aggregate all export lists into one
-            # flatten the list
-            # check if candidate is in exports
-            x.lower() not in [y for x in local for y in x["exports"]] and
-            # check if candidate is package names
-            x.lower() not in [x["name"] for x in local]
-        ]
+        found_locally = {_normalize_name(name) for package in local for name in [package["name"]] + package["exports"]}
+        difference = [x for x in candidates if _normalize_name(x) not in found_locally]
 
         imports = local + get_imports_info(difference, proxy=proxy, pypi_server=pypi_server)
     # sort imports based on lowercase name of package, similar to `pip freeze`.
