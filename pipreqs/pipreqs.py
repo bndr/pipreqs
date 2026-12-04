@@ -208,14 +208,25 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
                 candidates.append(os.path.basename(root))
         candidates.extend([os.path.splitext(filename)[0] for filename in py_files])
 
+        # Scripts like bin/mytool often have no extension, just a python shebang
+        scripts = {
+            os.path.join(root, fn)
+            for fn in files
+            if not os.path.splitext(fn)[1] and _has_python_shebang(os.path.join(root, fn))
+        }
         files = [fn for fn in files if file_ext_is_allowed(fn, extensions)]
 
-        for file_name in files:
-            file_name = os.path.join(root, file_name)
-
+        for file_name in [os.path.join(root, fn) for fn in files] + sorted(scripts):
             try:
                 contents = read_file_content(file_name, encoding)
-                tree = ast.parse(contents)
+                try:
+                    tree = ast.parse(contents)
+                except SyntaxError:
+                    if file_name not in scripts:
+                        raise
+                    # Not asked for explicitly, so an old python2 script shouldn't stop the run
+                    logging.warning("Skipping script that isn't valid Python 3: %s" % file_name)
+                    continue
                 file_imports = set()
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Import):
@@ -264,12 +275,22 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
     return list(packages)
 
 
+def _has_python_shebang(file_name):
+    """Return True if the file starts with a shebang that runs python."""
+    try:
+        with open(file_name, "rb") as f:
+            first_line = f.readline(256)
+    except OSError:
+        return False
+    return first_line.startswith(b"#!") and b"python" in first_line
+
+
 def get_file_extensions():
     return DEFAULT_EXTENSIONS + [".ipynb"] if scan_noteboooks else DEFAULT_EXTENSIONS
 
 
 def read_file_content(file_name: str, encoding="utf-8"):
-    if file_ext_is_allowed(file_name, DEFAULT_EXTENSIONS):
+    if file_ext_is_allowed(file_name, DEFAULT_EXTENSIONS + [""]):
         if encoding == "utf-8":
             f = tokenize.open(file_name)
         else:
