@@ -28,7 +28,7 @@ Kittens:astro_kittens
 Levenshtein:python_Levenshtein
 Lifetime:Zope2
 MethodObject:ExtensionClass
-MySQLdb:MySQL-python
+MySQLdb:mysqlclient
 OFS:Zope2
 OpenGL:PyOpenGL
 OpenSSL:pyOpenSSL
@@ -656,6 +656,7 @@ fabric:Fabric
 faker:Faker
 fdpexpect:pexpect
 fedora:python_fedora
+ffmpeg:ffmpeg_python
 fias:ailove_django_fias
 fiftyone_degrees:51degrees_mobile_detector
 five:five.customerize
