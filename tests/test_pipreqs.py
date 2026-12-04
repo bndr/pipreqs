@@ -536,6 +536,23 @@ class TestPipreqs(unittest.TestCase):
 
         self.assertEqual(["pywin32==310", "PyYAML==6.0.2"], data)
 
+    def test_compare_modules_matches_normalized_names(self):
+        """
+        Test that --diff/--clean don't flag a requirement as unused just
+        because it's spelled differently from the import (PyYAML vs pyyaml)
+        """
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            with open(requirements_path, "w") as f:
+                f.write("PyYAML==6.0\nopencv-python==4.12.0\nunused-package==1.0\n")
+
+            self.assertEqual(
+                pipreqs.compare_modules(
+                    requirements_path, [{"name": "pyyaml"}, {"name": "opencv_python"}]
+                ),
+                {"unused-package"},
+            )
+
     @patch("pipreqs.pipreqs.get_all_imports")
     @patch("pipreqs.pipreqs.get_import_local")
     def test_init_clean_keeps_normalized_alias_requirements(
