@@ -15,6 +15,7 @@ import unittest
 import os
 import re
 import requests
+import subprocess
 import sys
 import tempfile
 import warnings
@@ -234,6 +235,19 @@ class TestPipreqs(unittest.TestCase):
                 item["name"].lower() in self.modules,
                 "Import item appears to be missing " + item["name"],
             )
+
+    def test_run_as_module(self):
+        """
+        Test that ``python -m pipreqs`` runs the CLI
+        """
+        result = subprocess.run(
+            [sys.executable, "-m", "pipreqs", "--version"],
+            capture_output=True,
+            text=True,
+            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), __version__)
 
     def test_version_matches_pyproject(self):
         """
