@@ -124,7 +124,10 @@ def _open(filename=None, mode="r"):
     else:
         # newline="" keeps the "\n" we write from being turned into "\r\n"
         # on Windows, so the generated requirements.txt uses LF everywhere.
-        file = open(filename, mode, newline="")
+        if "b" in mode:
+            file = open(filename, mode)
+        else:
+            file = open(filename, mode, newline="", encoding="utf-8")
 
     try:
         yield file
@@ -654,7 +657,7 @@ def clean(file_, imports):
     to_write = []
 
     try:
-        f = open(file_, "r+")
+        f = open(file_, "r+", encoding="utf-8")
     except OSError:
         logging.error("Failed on file: {}".format(file_))
         raise
