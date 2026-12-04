@@ -1156,7 +1156,6 @@ werkzeug:Werkzeug
 wheezy:wheezy.caching
 wheezy:wheezy.core
 wheezy:wheezy.http
-whois:python-whois
 wikklytext:tiddlywebwiki
 winreg:future
 win32gui:pywin32
@@ -1168,7 +1167,6 @@ wtfpeewee:wtf_peewee
 wx:wxPython
 xdg:pyxdg
 xdist:pytest_xdist
-xlsxwriter:XlsxWriter
 xmldsig:pysaml2
 xmlenc:pysaml2
 xmlrpc:pies2overrides
