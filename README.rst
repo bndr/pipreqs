@@ -48,7 +48,8 @@ Usage
     Options:
         --use-local           Use ONLY local package info instead of querying PyPI
         --mapping-file <file>  Add or override import-to-package mappings from a file
-        --pypi-server <url>   Use custom PyPi server
+        --pypi-server <url>   Use custom PyPi server. Both the JSON API (e.g. https://pypi.org/pypi/) and simple index
+                              URLs ending in /simple/ are supported
         --proxy <url>         Use Proxy, parameter will be passed to requests library. You can also just set the
                               environments parameter in your terminal:
                               $ export HTTP_PROXY="http://10.10.1.10:3128"
@@ -90,7 +91,8 @@ Custom package mappings
 
 Use ``--mapping-file`` when an import name maps to a different distribution in
 your project. The UTF-8 file uses one ``import-name:package-name`` pair per line.
-It can add new entries and override individual bundled mappings.
+It can add new entries and override individual bundled mappings. Blank lines
+and lines starting with ``#`` are skipped.
 
 ::
 
@@ -104,3 +106,9 @@ Why not pip freeze?
 - ``pip freeze`` only saves the packages that are installed with ``pip install`` in your environment.
 - ``pip freeze`` saves all packages in the environment including those that you don't use in your current project (if you don't have ``virtualenv``).
 - and sometimes you just need to create ``requirements.txt`` for a new project without installing modules.
+
+Maintainers
+-----------
+
+- `Srinivas Chippagiri <https://github.com/cvas22>`_
+- `Jonas Eschle <https://github.com/jonas-eschle>`_
