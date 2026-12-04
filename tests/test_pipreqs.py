@@ -233,6 +233,16 @@ class TestPipreqs(unittest.TestCase):
         ]
         self.assertEqual(actual_output, expected_output)
 
+    def test_get_pkg_names_maps_to_maintained_packages(self):
+        """
+        Test that imports map to the real, maintained PyPI projects instead of
+        placeholder or abandoned forks
+        """
+        pkgs = ["bcrypt", "kazoo", "grpc", "talib", "scikitplot"]
+        actual_output = pipreqs.get_pkg_names(pkgs)
+        expected_output = ["bcrypt", "grpcio", "kazoo", "scikit_plot", "TA_Lib"]
+        self.assertEqual(actual_output, expected_output)
+
     def test_get_pkg_names_maps_django_apps(self):
         """
         Test that common Django apps map to their PyPI package names

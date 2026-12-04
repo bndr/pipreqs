@@ -428,7 +428,6 @@ bashutils:Python_Bash_Utils
 basic_http:BasicHttp
 basil:basil_daq
 batchapps:azure_batch_apps
-bcrypt:python_bcrypt
 beaker:Beaker
 beetsplug:beets
 begin:begins
@@ -706,6 +705,7 @@ grapheneapi:graphenelib
 greplin:scales
 gridfs:pymongo
 grokcore:grokcore.component
+grpc:grpcio
 gslib:gsutil
 hamcrest:PyHamcrest
 harpy:HARPy
@@ -744,7 +744,6 @@ jsonfield:django_jsonfield
 jstools:aino_jstools
 jupyterpip:jupyter_pip
 jwt:PyJWT
-kazoo:asana_kazoo
 kernprof:line_profiler
 keyczar:python_keyczar
 keyedcache:django_keyedcache
@@ -1032,6 +1031,7 @@ sasstests:libsass
 sassutils:libsass
 sayhi:alex_sayhi
 scalrtools:scalr
+scikitplot:scikit_plot
 scikits:scikits.talkbox
 scratch:scratchpy
 screen:pexpect
@@ -1079,6 +1079,7 @@ swiftclient:python_swiftclient
 sx:pisa
 tabix:pytabix
 taggit:django_taggit
+talib:TA_Lib
 tasksitter:cerebrod
 tastypie:django_tastypie
 teamcity:teamcity_messages
