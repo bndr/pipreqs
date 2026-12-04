@@ -53,7 +53,7 @@ class TestPipreqs(unittest.TestCase):
             "after_method_is_valid_even_if_not_pep8",
         ]
         cls.modules2 = ["beautifulsoup4"]
-        cls.local = ["docopt", "requests", "nose", "pyflakes", "ipython"]
+        cls.local = ["docopt", "requests", "nose", "pyflakes", "ipython", "beautifulsoup4"]
         cls.project = os.path.join(os.path.dirname(__file__), "_data")
         cls.empty_filepath = os.path.join(cls.project, "empty.txt")
         cls.imports_filepath = os.path.join(cls.project, "imports.txt")
@@ -1559,6 +1559,49 @@ class TestPipreqs(unittest.TestCase):
         self.assertEqual(packages[0]["name"], "modern-pkg")
         self.assertEqual(packages[0]["version"], "1.2.3")
         self.assertEqual(packages[0]["exports"], ["modern_pkg"])
+
+    @staticmethod
+    def _fake_dist(name, version, files):
+        from pathlib import PurePosixPath
+        from unittest.mock import MagicMock
+
+        dist = MagicMock()
+        dist.metadata = {"Name": name}
+        dist.version = version
+        dist.read_text.return_value = None
+        dist.files = [PurePosixPath(f) for f in files]
+        return dist
+
+    def test_get_locally_installed_packages_skips_non_module_record_entries(self):
+        """
+        Test that scripts installed outside site-packages and caches listed in
+        RECORD aren't reported as importable modules
+        """
+        import importlib.metadata
+
+        dist = self._fake_dist(
+            "tool",
+            "1.0",
+            ["tool/__init__.py", "../../bin/tool", "__pycache__/tool.cpython-313.pyc", "helper.py"],
+        )
+        with patch.object(importlib.metadata, "distributions", return_value=[dist]):
+            packages = pipreqs.get_locally_installed_packages()
+
+        self.assertEqual(packages[0]["exports"], ["tool", "helper"])
+
+    def test_get_locally_installed_packages_keeps_first_copy(self):
+        """
+        Test that a package installed twice on sys.path is reported once, as
+        the first copy found, which is the one Python imports
+        """
+        import importlib.metadata
+
+        first = self._fake_dist("charset-normalizer", "3.5.3", ["charset_normalizer/__init__.py"])
+        stale = self._fake_dist("charset_normalizer", "3.5.2", ["charset_normalizer/__init__.py"])
+        with patch.object(importlib.metadata, "distributions", return_value=[first, stale]):
+            packages = pipreqs.get_locally_installed_packages()
+
+        self.assertEqual([(p["name"], p["version"]) for p in packages], [("charset-normalizer", "3.5.3")])
 
     def tearDown(self):
         """
