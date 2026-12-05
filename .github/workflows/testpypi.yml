@@ -1,0 +1,59 @@
+name: Publish to TestPyPI
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to upload (blank = the one in pyproject.toml)"
+        required: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # The pipreqs name on TestPyPI belongs to an old account, so test
+      # uploads go to pipreqs-testpypi. The import name stays pipreqs.
+      - name: Rename for TestPyPI
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          sed -i 's/^name = "pipreqs"/name = "pipreqs-testpypi"/' pyproject.toml
+          if [ -n "$VERSION" ]; then
+            sed -i "s/^version = \".*\"/version = \"$VERSION\"/" pyproject.toml
+          fi
+          printf '\n[tool.poetry]\npackages = [{ include = "pipreqs" }]\n' >> pyproject.toml
+          grep -E '^(name|version) =' pyproject.toml
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install build twine
+          python -m build
+          twine check dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/pipreqs-testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
