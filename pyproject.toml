@@ -3,6 +3,7 @@ name = "pipreqs"
 version = "0.5.0"
 description = "Pip requirements.txt generator based on imports in project"
 authors = [
+    { name = "Srinivas Chippagiri", email = "cvas22@gmail.com" },
     { name = "Vadim Kravcenko", email = "vadim.kravcenko@gmail.com" }
 ]
 maintainers = [
