@@ -3,6 +3,30 @@
 History
 -------
 
+0.6.0 (2026-12-05)
+--------------------
+
+* Python 3.9 to 3.14 and PyPy 3.11 are supported, 3.8 is dropped
+* Installed packages are found through importlib.metadata, including wheels
+  without top_level.txt (hatchling, flit, poetry-core), and only from the
+  active environment
+* Local package names are matched the way pip normalizes them, so mapped
+  names with hyphens or different case pick up the installed version
+* When a package isn't installed, the newest release that supports your
+  Python is pinned instead of the newest release overall
+* PyPI lookups time out after 30 seconds instead of hanging
+* --pypi-server accepts simple index URLs as well as the JSON API
+* New --mapping-file option to add or override import-to-package mappings
+* Scripts without an extension are scanned when their shebang runs python
+* Empty or unrelated folders named like a package no longer hide that import
+* Tool caches (.mypy_cache, .tox, .venv, node_modules and similar) are skipped
+* Source files are read with their PEP 263 encoding, requirements files as UTF-8
+* --clean matches exact package names and keeps the file's spelling, --diff
+  and --clean handle blank lines
+* python -m pipreqs works, and --debug shows which files each import came from
+* Many new and corrected mappings (scikit-learn, scikit-image, attrs,
+  python-docx, kafka-python, pyjanitor, PyNaCl, pywin32, google-cloud-* and more)
+
 0.4.11 (2020-03-29)
 --------------------
 
