@@ -706,6 +706,12 @@ def parse_requirements(file_):
     data = [x for x in data if x[0].isalpha()]
 
     for x in data:
+        # Drop the environment marker (PEP 508): in
+        # requests[security] ; python_version >= "3.10" the >= belongs
+        # to the marker, not to a version specifier.
+        x = x.split(";", 1)[0].strip()
+        if not x:
+            continue
         # Check for modules w/o a specifier. Extras are not part of the
         # distribution name: requests[security] is the requests package.
         if not any([y in x for y in delim]):

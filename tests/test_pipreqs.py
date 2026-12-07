@@ -1567,6 +1567,38 @@ class TestPipreqs(unittest.TestCase):
             with open(requirements_path, "r") as requirements:
                 self.assertEqual(requirements.read(), "requests[security]==2.32.0\n")
 
+    def test_clean_keeps_used_requirement_with_marker_only(self):
+        """
+        Test that an environment marker is not mistaken for a version
+        specifier: requests[security] ; python_version >= "3.10" has no
+        version, so the marker's >= must not leak into the parsed name
+        and --clean must keep the used line unchanged
+        """
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            with open(requirements_path, "w") as requirements:
+                requirements.write(
+                    'requests[security] ; python_version >= "3.10"\n'
+                    "requests-oauthlib[extra] == 1\n"
+                )
+
+            self.assertEqual(
+                [r["name"] for r in pipreqs.parse_requirements(requirements_path)],
+                ["requests", "requests-oauthlib"],
+            )
+            self.assertEqual(
+                pipreqs.compare_modules(requirements_path, [{"name": "requests"}]),
+                {"requests-oauthlib"},
+            )
+
+            pipreqs.clean(requirements_path, [{"name": "requests"}])
+
+            with open(requirements_path, "r") as requirements:
+                self.assertEqual(
+                    requirements.read(),
+                    'requests[security] ; python_version >= "3.10"\n',
+                )
+
     def test_compare_modules(self):
         test_cases = [
             (self.empty_filepath, [], set()),  # both empty
