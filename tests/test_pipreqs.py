@@ -653,6 +653,39 @@ class TestPipreqs(unittest.TestCase):
         result = pipreqs.get_import_local(["opencv-python", "PyYAML"])
         self.assertEqual(sorted(p["name"] for p in result), ["opencv_python", "pyyaml"])
 
+    @patch("pipreqs.pipreqs.get_locally_installed_packages", return_value=FAKE_LOCAL)
+    def test_get_import_local_with_extras(self, _):
+        """
+        Test that a mapped name with extras (issue #103, e.g.
+        requests[security]) matches the installed base package and keeps
+        the extras in the reported name
+        """
+        result = pipreqs.get_import_local(["PyYAML[extra]"])
+        self.assertEqual(
+            [(p["name"], p["version"]) for p in result], [("pyyaml[extra]", "6.0.1")]
+        )
+
+    @patch("pipreqs.pipreqs.requests.get")
+    def test_get_imports_info_with_extras_looks_up_base_package(self, get_mock):
+        """
+        Test that extras are stripped for the package index lookup, which
+        only knows the base distribution, and kept in the result
+        """
+        get_mock.return_value = Mock(
+            status_code=200,
+            content='{"info": {"name": "requests", "version": "2.32.0",'
+            ' "package_url": "https://example.org/requests"},'
+            ' "releases": {"2.32.0": []}}',
+        )
+        result = pipreqs.get_imports_info(
+            ["requests[security]"], pypi_server="https://example.org/pypi/"
+        )
+
+        self.assertEqual(result, [{"name": "requests[security]", "version": "2.32.0"}])
+        self.assertEqual(
+            get_mock.call_args[0][0], "https://example.org/pypi/requests/json"
+        )
+
     @patch("pipreqs.pipreqs.get_imports_info", return_value=[])
     @patch("pipreqs.pipreqs.get_locally_installed_packages", return_value=FAKE_LOCAL)
     def test_init_uses_local_version_for_mapped_names(self, _, imports_info):
@@ -1506,6 +1539,33 @@ class TestPipreqs(unittest.TestCase):
                 self.assertEqual(
                     requirements.read(), "invoice-tools-pro==7.4.0\n"
                 )
+
+    def test_clean_keeps_used_requirement_with_extras(self):
+        """
+        Test that --diff/--clean recognise requests[security] as the
+        requests distribution, so a used extras requirement is not
+        reported unused or deleted, while an unused one still is
+        """
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            with open(requirements_path, "w") as requirements:
+                requirements.write(
+                    "requests[security]==2.32.0\nunused-pkg[extra]==1.0\n"
+                )
+
+            self.assertEqual(
+                [r["name"] for r in pipreqs.parse_requirements(requirements_path)],
+                ["requests", "unused-pkg"],
+            )
+            self.assertEqual(
+                pipreqs.compare_modules(requirements_path, [{"name": "requests"}]),
+                {"unused-pkg"},
+            )
+
+            pipreqs.clean(requirements_path, [{"name": "requests"}])
+
+            with open(requirements_path, "r") as requirements:
+                self.assertEqual(requirements.read(), "requests[security]==2.32.0\n")
 
     def test_compare_modules(self):
         test_cases = [

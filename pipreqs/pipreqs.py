@@ -363,20 +363,36 @@ def _deduplicate_imports(imports):
     return result
 
 
+def _split_extras(name):
+    """Split ``requests[security]`` into ``("requests", "[security]")``.
+
+    Extras (PEP 508) qualify a distribution but are not part of its name,
+    so local and package-index lookups use the base name and the extras
+    are re-attached to the reported requirement. Names without extras
+    return an empty second element.
+    """
+    match = re.match(r"^([^\[\s]+)\s*(\[[^\]]*\])?$", name.strip())
+    if not match:
+        return name.strip(), ""
+    return match.group(1), re.sub(r"\s+", "", match.group(2) or "")
+
+
 def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy=None):
     result = []
 
     for item in imports:
+        # The index only knows the base distribution, not its extras
+        base_name, _ = _split_extras(item)
         try:
             logging.warning(
                 'Import named "%s" not found locally. ' "Trying to resolve it at the PyPI server.",
                 item,
             )
             if _is_simple_index(pypi_server):
-                name, version, url = _get_simple_index_info(item, pypi_server, proxy)
+                name, version, url = _get_simple_index_info(base_name, pypi_server, proxy)
             else:
                 response = requests.get(
-                    "{0}{1}/json".format(pypi_server, item), proxies=proxy, timeout=PYPI_TIMEOUT
+                    "{0}{1}/json".format(pypi_server, base_name), proxies=proxy, timeout=PYPI_TIMEOUT
                 )
                 if response.status_code != 200:
                     raise HTTPError(status_code=response.status_code, reason=response.reason)
@@ -575,13 +591,18 @@ def get_import_local(imports, encoding="utf-8"):
     for item in imports:
         # Compare normalized names: the mapping says "opencv-python" or
         # "Jinja2" while the dist-info folder is opencv_python / jinja2.
-        key = _normalize_name(item)
+        # Extras are not part of the installed distribution's name, so
+        # match on the base name and re-attach them to the result.
+        base_name, extras = _split_extras(item)
+        key = _normalize_name(base_name)
         for package in local:
             # if candidate import name matches export name
             # or candidate import name equals to the package name
             # append it to the result
             names = [package["name"]] + package["exports"]
             if key in (_normalize_name(name) for name in names):
+                if extras:
+                    package = {**package, "name": package["name"] + extras}
                 result.append(package)
 
     # removing duplicates of package/version
@@ -685,13 +706,14 @@ def parse_requirements(file_):
     data = [x for x in data if x[0].isalpha()]
 
     for x in data:
-        # Check for modules w/o a specifier.
+        # Check for modules w/o a specifier. Extras are not part of the
+        # distribution name: requests[security] is the requests package.
         if not any([y in x for y in delim]):
-            modules.append({"name": x, "version": None})
+            modules.append({"name": _split_extras(x)[0], "version": None})
         for y in x:
             if y in delim:
                 module = x.split(y)
-                module_name = module[0]
+                module_name = _split_extras(module[0])[0]
                 module_version = module[-1].replace("=", "")
                 module = {"name": module_name, "version": module_version}
 
@@ -718,7 +740,7 @@ def compare_modules(file_, imports):
 
     # Compare names the way pip does, so PyYAML in the file matches a pyyaml
     # import. The file's own spelling is returned so clean() can find the line.
-    imported = {_normalize_name(item["name"]) for item in imports}
+    imported = {_normalize_name(_split_extras(item["name"])[0]) for item in imports}
     modules_not_imported = {
         module["name"] for module in modules if _normalize_name(module["name"]) not in imported
     }
@@ -745,7 +767,8 @@ def clean(file_, imports):
         return
 
     names = "|".join(re.escape(module) for module in modules_not_imported)
-    re_remove = re.compile(r"^(?:{})(?=[<>=!~\s]|$)".format(names))
+    # "[" covers an unused requirement carrying extras, e.g. pkg[extra]==1.0
+    re_remove = re.compile(r"^(?:{})(?=[<>=!~\s\[]|$)".format(names))
     to_write = []
 
     try:
@@ -865,8 +888,14 @@ def init(args):
         # the list of exported modules, installed locally
         # and the package name is not in the list of local module names
         # it add to difference
-        found_locally = {_normalize_name(name) for package in local for name in [package["name"]] + package["exports"]}
-        difference = [x for x in candidates if _normalize_name(x) not in found_locally]
+        found_locally = {
+            _normalize_name(_split_extras(name)[0])
+            for package in local
+            for name in [package["name"]] + package["exports"]
+        }
+        difference = [
+            x for x in candidates if _normalize_name(_split_extras(x)[0]) not in found_locally
+        ]
 
         imports = local + get_imports_info(difference, proxy=proxy, pypi_server=pypi_server)
     # The same package can be installed in more than one place on sys.path;
