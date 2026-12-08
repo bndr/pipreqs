@@ -1572,7 +1572,8 @@ class TestPipreqs(unittest.TestCase):
         Test that an environment marker is not mistaken for a version
         specifier: requests[security] ; python_version >= "3.10" has no
         version, so the marker's >= must not leak into the parsed name
-        and --clean must keep the used line unchanged
+        and --clean must keep the used line unchanged. An unused line
+        whose marker follows the name with no space must still be removed
         """
         with TemporaryDirectory() as temp_dir:
             requirements_path = os.path.join(temp_dir, "requirements.txt")
@@ -1580,15 +1581,16 @@ class TestPipreqs(unittest.TestCase):
                 requirements.write(
                     'requests[security] ; python_version >= "3.10"\n'
                     "requests-oauthlib[extra] == 1\n"
+                    'unusedpkg; python_version >= "3.10"\n'
                 )
 
             self.assertEqual(
                 [r["name"] for r in pipreqs.parse_requirements(requirements_path)],
-                ["requests", "requests-oauthlib"],
+                ["requests", "requests-oauthlib", "unusedpkg"],
             )
             self.assertEqual(
                 pipreqs.compare_modules(requirements_path, [{"name": "requests"}]),
-                {"requests-oauthlib"},
+                {"requests-oauthlib", "unusedpkg"},
             )
 
             pipreqs.clean(requirements_path, [{"name": "requests"}])

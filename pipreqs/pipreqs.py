@@ -773,8 +773,9 @@ def clean(file_, imports):
         return
 
     names = "|".join(re.escape(module) for module in modules_not_imported)
-    # "[" covers an unused requirement carrying extras, e.g. pkg[extra]==1.0
-    re_remove = re.compile(r"^(?:{})(?=[<>=!~\s\[]|$)".format(names))
+    # "[" covers an unused requirement carrying extras, e.g. pkg[extra]==1.0;
+    # ";" covers a marker right after the name, e.g. pkg; python_version>"3.10"
+    re_remove = re.compile(r"^(?:{})(?=[<>=!~\s\[;]|$)".format(names))
     to_write = []
 
     try:
