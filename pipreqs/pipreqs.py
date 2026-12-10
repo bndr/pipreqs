@@ -179,6 +179,9 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
     raw_imports = set()
     import_sources = {}
     candidates = []
+    # Local module name -> where it comes from, and whether a plain top-level
+    # import can load it (False for modules inside a nested regular package)
+    local_sources = {}
     ignore_dirs = DEFAULT_IGNORE_DIRS[:]
 
     if extra_ignore_dirs:
@@ -194,19 +197,33 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
         dirs[:] = [d for d in dirs if d not in ignore_dirs]
 
         py_files = [file for file in files if file_ext_is_allowed(file, DEFAULT_EXTENSIONS)]
+        rel_root = os.path.relpath(root, path)
+        # Modules in a nested regular package are only importable through the
+        # package, so they can't be what a top-level import of the same name loads
+        in_package = root != path and "__init__.py" in files
         if root != path and py_files:
             # Only the first path segment is importable from the scan root;
             # src-layout trees resolve one level deeper (PEP 621 convention).
-            parts = os.path.relpath(root, path).split(os.sep)
+            parts = rel_root.split(os.sep)
             top_level = parts[1] if parts[0] == "src" and len(parts) > 1 else parts[0]
             if top_level and top_level != os.curdir:
                 candidates.append(top_level)
+                local_sources.setdefault(top_level, []).append((top_level, True))
             # A nested regular package is importable by scripts sitting next
             # to it (app/main.py doing "import helpers"), so keep it local too.
             # Plain nested folders like tests/numpy/ don't hide real imports.
             if "__init__.py" in files:
                 candidates.append(os.path.basename(root))
-        candidates.extend([os.path.splitext(filename)[0] for filename in py_files])
+                parent = os.path.dirname(root)
+                parent_is_package = parent != path and os.path.isfile(os.path.join(parent, "__init__.py"))
+                local_sources.setdefault(os.path.basename(root), []).append(
+                    (rel_root, not parent_is_package)
+                )
+        for filename in py_files:
+            name = os.path.splitext(filename)[0]
+            candidates.append(name)
+            source = os.path.normpath(os.path.join(rel_root, filename))
+            local_sources.setdefault(name, []).append((source, not in_package))
 
         # Scripts like bin/mytool often have no extension, just a python shebang
         scripts = {
@@ -262,7 +279,21 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
         # exception, see get_import_package.
         imports.add(get_import_package(name))
 
-    packages = imports - (set(candidates) & imports)
+    shadowed = set(candidates) & imports
+    packages = imports - shadowed
+    for name in sorted(shadowed, key=str.lower):
+        sources = local_sources.get(name, [])
+        if sources and not any(importable for _, importable in sources):
+            # e.g. util/yaml.py in a package hides "import yaml" (PyYAML), but
+            # Python would never load it for that import (issue #73)
+            logging.warning(
+                'Import "%s" is left out because of the local module %s, which a top-level '
+                '"import %s" would not load. If it is an external package, rename the local '
+                "module or skip its directory with --ignore.",
+                name,
+                ", ".join(sorted(src for src, _ in sources)),
+                name,
+            )
     logging.debug("Found packages: {0}".format(packages))
 
     with open(join("stdlib"), "r", encoding="utf-8") as f:
