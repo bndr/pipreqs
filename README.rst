@@ -92,7 +92,9 @@ Custom package mappings
 Use ``--mapping-file`` when an import name maps to a different distribution in
 your project. The UTF-8 file uses one ``import-name:package-name`` pair per line.
 It can add new entries and override individual bundled mappings. Blank lines
-and lines starting with ``#`` are skipped.
+and lines starting with ``#`` are skipped. The package name may carry extras,
+for example ``requests:requests[security]``; the base distribution is looked
+up and the extras are kept in the generated requirement.
 
 ::
 
