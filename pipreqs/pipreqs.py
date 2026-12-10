@@ -403,11 +403,14 @@ def get_imports_info(imports, pypi_server="https://pypi.python.org/pypi/", proxy
                 releases = json.loads(content).get("releases") or {}
                 version = _latest_compatible_release(releases) or data.latest_release_id
                 name, url = data.name, data.pypi_url
-        except HTTPError:
-            logging.warning('Package "%s" does not exist or network problems', item)
-            continue
         except requests.exceptions.Timeout:
             logging.warning('Timed out looking up "%s" on the package index, skipping it', item)
+            continue
+        except (HTTPError, requests.exceptions.ConnectionError):
+            # ConnectionError also covers SSLError, e.g. a proxy or a bad
+            # certificate, so one failing lookup doesn't stop the whole run.
+            # It comes after Timeout, since ConnectTimeout is both.
+            logging.warning('Package "%s" does not exist or network problems', item)
             continue
         logging.warning(
             'Import named "%s" was resolved to "%s:%s" package (%s).\n'

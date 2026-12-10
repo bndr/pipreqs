@@ -1249,6 +1249,23 @@ class TestPipreqs(unittest.TestCase):
             self.assertEqual(call[1]["timeout"], pipreqs.PYPI_TIMEOUT)
 
     @patch("pipreqs.pipreqs.requests.get")
+    def test_lookup_connection_error_skips_package(self, get_mock):
+        """
+        Test that an SSL or connection error on one lookup (issue #400)
+        skips that package and the remaining packages are still resolved
+        """
+        ok = Mock(
+            status_code=200,
+            content='{"info": {"name": "bar", "version": "1.0", "package_url": "https://example.org/bar"},'
+            ' "releases": {"1.0": []}}',
+        )
+        get_mock.side_effect = [requests.exceptions.SSLError(), requests.exceptions.ConnectionError(), ok]
+
+        result = pipreqs.get_imports_info(["foo", "baz", "bar"], pypi_server="https://example.org/pypi/")
+
+        self.assertEqual(result, [{"name": "bar", "version": "1.0"}])
+
+    @patch("pipreqs.pipreqs.requests.get")
     def test_simple_index_timeout_skips_package(self, get_mock):
         """
         Test that simple index lookups use the timeout too
