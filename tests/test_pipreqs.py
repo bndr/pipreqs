@@ -279,6 +279,52 @@ class TestPipreqs(unittest.TestCase):
 
         self.assertEqual(sorted(imports), ["requests"])
 
+    def _write(self, *parts, content=""):
+        os.makedirs(os.path.join(*parts[:-1]), exist_ok=True)
+        with open(os.path.join(*parts), "w") as f:
+            f.write(content)
+
+    def test_get_all_imports_warns_about_module_hidden_in_package(self):
+        """
+        Test that an import left out only because of a module inside a nested
+        regular package (util/yaml.py hiding PyYAML, issue #73) is reported,
+        since a top-level import would never load that module
+        """
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with tempfile.TemporaryDirectory() as project:
+            self._write(project, "parser", "__init__.py")
+            self._write(project, "parser", "module.py", content="import yaml\nimport requests\n")
+            self._write(project, "parser", "util", "__init__.py")
+            self._write(project, "parser", "util", "yaml.py")
+
+            with self.assertLogs(level="WARNING") as logs:
+                imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(sorted(imports), ["requests"])
+        warnings = [line for line in logs.output if "is left out because of the local module" in line]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('"yaml"', warnings[0])
+        self.assertIn(os.path.join("parser", "util", "yaml.py"), warnings[0])
+
+    def test_get_all_imports_no_warning_for_importable_local_modules(self):
+        """
+        Test that local modules a top-level import does load (a module next to
+        a script, a top-level package) are left out without a warning
+        """
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with tempfile.TemporaryDirectory() as project:
+            self._write(project, "app", "main.py", content="import helpers\nimport yaml\nimport requests\n")
+            self._write(project, "app", "helpers.py")
+            self._write(project, "yaml", "__init__.py")
+
+            with self.assertLogs(level="DEBUG") as logs:
+                imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(sorted(imports), ["requests"])
+        self.assertFalse(any("is left out because of the local module" in line for line in logs.output))
+
     def test_get_all_imports_logs_source_files(self):
         """
         Test that debug logging shows which files each import came from
