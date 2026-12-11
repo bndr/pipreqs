@@ -192,6 +192,14 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
 
     extensions = get_file_extensions()
 
+    # Scanning a package directory itself (pipreqs mypkg/, or running it
+    # inside mypkg/): absolute self-imports (import mypkg.sub) are local,
+    # but the walk below only registers names found inside the root. The
+    # __init__.py check keeps a plain project folder that merely shares
+    # an external package's name from hiding that import.
+    if os.path.isfile(os.path.join(path, "__init__.py")):
+        candidates.append(os.path.basename(os.path.abspath(path)))
+
     walk = os.walk(path, followlinks=follow_links)
     for root, dirs, files in walk:
         dirs[:] = [d for d in dirs if d not in ignore_dirs]
