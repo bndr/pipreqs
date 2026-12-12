@@ -325,6 +325,33 @@ class TestPipreqs(unittest.TestCase):
         self.assertEqual(sorted(imports), ["requests"])
         self.assertFalse(any("is left out because of the local module" in line for line in logs.output))
 
+    def test_get_all_imports_skips_relative_imports(self):
+        """
+        Test that relative imports, which always load a module of the importing
+        package, are neither reported nor warned about, even when the module
+        isn't in the scanned tree (a generated version.py, a C extension)
+        """
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with tempfile.TemporaryDirectory() as project:
+            self._write(
+                project,
+                "mypkg",
+                "__init__.py",
+                content="from .version import __version__\nfrom ._speedups import fast\n"
+                "from .yaml import safe_load\nimport requests\n",
+            )
+            self._write(project, "mypkg", "yaml.py")
+            self._write(
+                project, "mypkg", "sub", "__init__.py", content="from ..compat import text_type\nfrom .. import yaml\n"
+            )
+
+            with self.assertLogs(level="DEBUG") as logs:
+                imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(imports, ["requests"])
+        self.assertFalse(any("is left out because of the local module" in line for line in logs.output))
+
     def test_get_all_imports_logs_source_files(self):
         """
         Test that debug logging shows which files each import came from
