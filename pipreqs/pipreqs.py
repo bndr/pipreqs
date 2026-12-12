@@ -55,6 +55,7 @@ import traceback
 import tokenize
 from docopt import docopt
 import requests
+from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 from yarg import json2package
@@ -699,6 +700,23 @@ def join(f):
     return os.path.join(os.path.dirname(__file__), f)
 
 
+def _requirement_lines(file_):
+    """Yield each logical line and the original lines that make it up."""
+    parts = []
+    original = []
+    for line in file_:
+        original.append(line)
+        text = line.rstrip()
+        if text.endswith("\\") and not text.lstrip().startswith("#"):
+            parts.append(text[:-1])
+            continue
+        parts.append(text)
+        yield "".join(parts).strip(), original
+        parts, original = [], []
+    if original:
+        yield "".join(parts).strip(), original
+
+
 def parse_requirements(file_):
     """Parse a requirements formatted file.
 
@@ -733,13 +751,30 @@ def parse_requirements(file_):
         raise error
     else:
         try:
-            data = [x.strip() for x in f.readlines() if x.strip()]
+            data = [line for line, _ in _requirement_lines(f) if line]
         finally:
             f.close()
 
-    data = [x for x in data if x[0].isalpha()]
-
     for x in data:
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", x):
+            # A bare URL has no distribution name for clean or diff to match.
+            continue
+        if "@" in x:
+            try:
+                requirement = Requirement(
+                    re.split(r"\s+(?:#|--(?:hash|config-settings)(?:=|\s))", x, maxsplit=1)[0]
+                )
+            except InvalidRequirement:
+                pass
+            else:
+                if requirement.url is not None:
+                    module = {"name": requirement.name, "version": None}
+                    if module not in modules:
+                        modules.append(module)
+                    continue
+
+        if not x[0].isalpha():
+            continue
         # Drop the environment marker (PEP 508): in
         # requests[security] ; python_version >= "3.10" the >= belongs
         # to the marker, not to a version specifier.
@@ -808,8 +843,9 @@ def clean(file_, imports):
 
     names = "|".join(re.escape(module) for module in modules_not_imported)
     # "[" covers an unused requirement carrying extras, e.g. pkg[extra]==1.0;
-    # ";" covers a marker right after the name, e.g. pkg; python_version>"3.10"
-    re_remove = re.compile(r"^(?:{})(?=[<>=!~\s\[;]|$)".format(names))
+    # ";" covers a marker right after the name, e.g. pkg; python_version>"3.10";
+    # "@" covers a direct reference, e.g. pkg@ https://...
+    re_remove = re.compile(r"^(?:{})(?=[<>=!~\s\[;@]|$)".format(names))
     to_write = []
 
     try:
@@ -819,9 +855,9 @@ def clean(file_, imports):
         raise
     else:
         try:
-            for i in f.readlines():
-                if re_remove.match(i) is None:
-                    to_write.append(i)
+            for line, original in _requirement_lines(f):
+                if re_remove.match(line) is None:
+                    to_write.extend(original)
             f.seek(0)
             f.truncate()
 

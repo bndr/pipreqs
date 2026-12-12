@@ -1664,6 +1664,46 @@ class TestPipreqs(unittest.TestCase):
                     'requests[security] ; python_version >= "3.10"\n',
                 )
 
+    def test_clean_keeps_used_direct_url_requirement(self):
+        used = (
+            'Requests[security] @ https://example.com/packages;build=2/requests.tar.gz#sha256=abc '
+            '; python_version >= "3.10" \\\n'
+            '    --hash=sha256:abc\n'
+            "Requests @ https://example.com/requests.tar.gz --config-settings=build-option=value\n"
+        )
+        bare = (
+            "git+ssh://git@example.com/project.git@v1\n"
+            "https://example.com/project.tar.gz\n"
+            "3to2-1.1.1.tar.gz\n"
+        )
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            with open(requirements_path, "w") as requirements:
+                requirements.write(
+                    used
+                    + "  unused-pkg@ git+ssh://git@example.com/unused-pkg.git@v1 # release\n"
+                    + "3to2 @ https://example.com/3to2.tar.gz \\\n    --hash=sha256:def\n"
+                    + bare
+                )
+
+            self.assertEqual(
+                pipreqs.parse_requirements(requirements_path),
+                [
+                    {"name": "Requests", "version": None},
+                    {"name": "unused-pkg", "version": None},
+                    {"name": "3to2", "version": None},
+                ],
+            )
+            self.assertEqual(
+                pipreqs.compare_modules(requirements_path, [{"name": "requests"}]),
+                {"unused-pkg", "3to2"},
+            )
+
+            pipreqs.clean(requirements_path, [{"name": "requests"}])
+
+            with open(requirements_path, "r") as requirements:
+                self.assertEqual(requirements.read(), used + bare)
+
     def test_compare_modules(self):
         test_cases = [
             (self.empty_filepath, [], set()),  # both empty
