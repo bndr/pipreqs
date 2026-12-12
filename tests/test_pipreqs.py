@@ -325,6 +325,71 @@ class TestPipreqs(unittest.TestCase):
         self.assertEqual(sorted(imports), ["requests"])
         self.assertFalse(any("is left out because of the local module" in line for line in logs.output))
 
+    def test_get_all_imports_skips_relative_imports(self):
+        """
+        Test that relative imports in regular packages are skipped even when
+        the module isn't in the scanned tree (a generated version.py or C extension)
+        """
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with tempfile.TemporaryDirectory() as project:
+            self._write(
+                project,
+                "mypkg",
+                "__init__.py",
+                content="from .version import __version__\nfrom ._speedups import fast\n"
+                "from .yaml import safe_load\nimport requests\n",
+            )
+            self._write(project, "mypkg", "yaml.py")
+            self._write(
+                project, "mypkg", "sub", "__init__.py", content="from ..compat import text_type\nfrom .. import yaml\n"
+            )
+
+            with self.assertLogs(level="DEBUG") as logs:
+                imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(imports, ["requests"])
+        self.assertFalse(any("is left out because of the local module" in line for line in logs.output))
+
+    def test_get_all_imports_keeps_relative_namespace_dependencies(self):
+        with tempfile.TemporaryDirectory() as project:
+            self._write(project, "src", "google", "app.py", content="from .protobuf import json_format\n")
+            self._write(
+                project,
+                "src",
+                "google",
+                "cloud",
+                "app.py",
+                content="from . import storage\nfrom .. import auth\nfrom . import helpers\n",
+            )
+            self._write(project, "src", "google", "cloud", "helpers.py")
+            self._write(project, "src", "google", "cloud", "storage", "README.txt")
+            self._write(
+                project,
+                "google",
+                "__init__.py",
+                content="from .genai import Client\n",
+            )
+
+            self.assertEqual(
+                set(pipreqs.get_all_imports(project)),
+                {"google_auth", "google_cloud_storage", "protobuf"},
+            )
+
+    def test_get_all_imports_skips_relative_import_into_local_namespace_child(self):
+        with tempfile.TemporaryDirectory() as project:
+            self._write(project, "google", "app.py", content="from .cloud import storage\n")
+            self._write(project, "google", "cloud", "__init__.py")
+
+            self.assertEqual(pipreqs.get_all_imports(project), [])
+
+    def test_get_all_imports_skips_local_modules_in_shared_namespace_children(self):
+        with tempfile.TemporaryDirectory() as project:
+            self._write(project, "google", "cloud", "app.py", content="from .helpers import tools\n")
+            self._write(project, "google", "cloud", "helpers", "tools.py")
+
+            self.assertEqual(pipreqs.get_all_imports(project), [])
+
     def test_get_all_imports_logs_source_files(self):
         """
         Test that debug logging shows which files each import came from

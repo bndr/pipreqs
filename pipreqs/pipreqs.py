@@ -174,6 +174,46 @@ def get_import_package(name):
     return GOOGLE_PACKAGES.get(parts[1], parts[0])
 
 
+def _relative_namespace_imports(node, root, rel_root):
+    # Only infer distributions for namespaces handled by get_import_package.
+    parts = [] if rel_root == os.curdir else rel_root.split(os.sep)
+    if parts and parts[0] == "src":
+        parts = parts[1:]
+    if node.level > len(parts):
+        return
+    parents = (os.pardir,) * (node.level - 1)
+    namespace = ".".join(parts[:len(parts) - node.level + 1])
+    if namespace not in NAMESPACE_PARENTS:
+        return
+    package_dir = os.path.join(root, *parents)
+    if os.path.isfile(os.path.join(package_dir, "__init__.py")) or (
+        namespace == "google.cloud"
+        and os.path.isfile(os.path.join(package_dir, os.pardir, "__init__.py"))
+    ):
+        return
+
+    module = f"{namespace}.{node.module}" if node.module else namespace
+    names = (f"{module}.{alias.name}" for alias in node.names) if module in NAMESPACE_PARENTS else (module,)
+    for name in names:
+        if get_import_package(name) == "google":
+            continue
+        suffix = name[len(namespace) + 1:].split(".")
+        paths = [os.path.join(package_dir, *suffix[:length]) for length in range(1, len(suffix) + 1)]
+        if any(
+            os.path.isfile(path + ".py") or os.path.isfile(os.path.join(path, "__init__.py"))
+            for path in paths
+        ):
+            continue
+        if name == module and os.path.isdir(paths[-1]) and all(
+            alias.name == "*"
+            or os.path.isfile(os.path.join(paths[-1], alias.name + ".py"))
+            or os.path.isfile(os.path.join(paths[-1], alias.name, "__init__.py"))
+            for alias in node.names
+        ):
+            continue
+        yield name
+
+
 def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links=True, ignore_errors=False):
     imports = set()
     raw_imports = set()
@@ -250,7 +290,9 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
                         for subnode in node.names:
                             file_imports.add(subnode.name)
                     elif isinstance(node, ast.ImportFrom):
-                        if node.module in NAMESPACE_PARENTS and not node.level:
+                        if node.level:
+                            file_imports.update(_relative_namespace_imports(node, root, rel_root))
+                        elif node.module in NAMESPACE_PARENTS:
                             # ``from google.cloud import storage``: the package is in the names
                             for subnode in node.names:
                                 file_imports.add("{0}.{1}".format(node.module, subnode.name))
@@ -258,8 +300,7 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
                             file_imports.add(node.module)
                 raw_imports |= file_imports
                 for name in file_imports:
-                    if name:
-                        import_sources.setdefault(get_import_package(name), set()).add(file_name)
+                    import_sources.setdefault(get_import_package(name), set()).add(file_name)
             except Exception as exc:
                 if ignore_errors:
                     traceback.print_exc()
@@ -270,9 +311,7 @@ def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links
                     raise exc
 
     # Clean up imports
-    for name in [n for n in raw_imports if n]:
-        # Sanity check: Name could have been None if the import
-        # statement was as ``from . import X``
+    for name in raw_imports:
         # Cleanup: We only want to first part of the import.
         # Ex: from django.conf --> django.conf. But we only want django
         # as an import. Namespace packages such as google.cloud.* are the
