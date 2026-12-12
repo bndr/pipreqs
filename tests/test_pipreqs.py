@@ -237,6 +237,30 @@ class TestPipreqs(unittest.TestCase):
         self.assertIn("numpy", imports)
         self.assertNotIn("my_pkg", imports)
 
+    def test_get_all_imports_skips_new_stdlib_modules(self):
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "app.py"), "w") as f:
+                f.write(
+                    "import annotationlib\n"
+                    "from compression import zstd\n"
+                    "import profiling.sampling\n"
+                    "import numpy\n"
+                )
+
+            imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(imports, ["numpy"])
+
+    @unittest.skipUnless(
+        hasattr(sys, "stdlib_module_names") and sys.implementation.name == "cpython",
+        "needs sys.stdlib_module_names from CPython 3.10+",
+    )
+    def test_stdlib_list_has_every_stdlib_module(self):
+        with open(pipreqs.join("stdlib"), encoding="utf-8") as f:
+            listed = {line.strip() for line in f}
+
+        self.assertEqual(set(sys.stdlib_module_names) - listed, set())
+
     def test_get_all_imports_reads_extensionless_python_scripts(self):
         """
         Test that scripts without an extension are scanned when their shebang
