@@ -655,6 +655,24 @@ class TestPipreqs(unittest.TestCase):
         """
         self.assertEqual(pipreqs.get_pkg_names(["attr", "docx"]), ["attrs", "python-docx"])
 
+    def test_get_pkg_names_maps_import_names_without_matching_distributions(self):
+        """
+        Test that imports map to the distributions that provide them when
+        the import name itself is absent from PyPI or belongs to an
+        unrelated project (pptx, gitlab, tortoise, arango, ee, imblearn)
+        """
+        pkgs = ["arango", "ee", "gitlab", "imblearn", "pptx", "tortoise"]
+        actual_output = pipreqs.get_pkg_names(pkgs)
+        expected_output = [
+            "earthengine_api",
+            "imbalanced_learn",
+            "python_arango",
+            "python_gitlab",
+            "python_pptx",
+            "tortoise_orm",
+        ]
+        self.assertEqual(actual_output, expected_output)
+
     def test_get_pkg_names_maps_scientific_packages(self):
         """
         Test that skimage, Bio and mpl_toolkits map to the projects that
