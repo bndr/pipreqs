@@ -262,6 +262,7 @@ appdynamics_proxysupport:appdynamics_proxysupport_osx_x64
 appium:Appium_Python_Client
 appliapps:applibase
 appserver:broadwick
+arango:python_arango
 archetypes:archetypes.kss
 archetypes:archetypes.multilingual
 archetypes:archetypes.schemaextender
@@ -640,6 +641,7 @@ durationfield:django_durationfield
 dzclient:datazilla
 easybuild:easybuild_framework
 editor:python_editor
+ee:earthengine_api
 elasticluster:azure_elasticluster
 elasticluster:azure_elasticluster_current
 elftools:pyelftools
@@ -702,6 +704,7 @@ gi:PyGObject
 git:GitPython
 github:PyGithub
 github3:github3.py
+gitlab:python_gitlab
 gitpy:git_py
 globusonline:globusonline_transfer_api_client
 google:protobuf
@@ -733,6 +736,7 @@ hvad:django_hvad
 hydra:hydra-core
 i99fix:199Fix
 igraph:python_igraph
+imblearn:imbalanced_learn
 imdb:IMDbPY
 impala:impyla
 import_export:django_import_export
@@ -957,6 +961,7 @@ png:pypng
 polymorphic:django_polymorphic
 postmark:python_postmark
 powerprompt:bash_powerprompt
+pptx:python_pptx
 prefetch:django-prefetch
 printList:AndrewList
 progressbar:progressbar2
@@ -1111,6 +1116,7 @@ tkinter:future
 tlw:3lwg
 toredis:toredis_fork
 tornadoredis:tornado_redis
+tortoise:tortoise_orm
 tower_cli:ansible_tower_cli
 trac:Trac
 tracopt:Trac
