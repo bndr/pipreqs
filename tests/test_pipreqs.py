@@ -183,6 +183,32 @@ class TestPipreqs(unittest.TestCase):
         self.assertFalse("django" in imports)
         self.assertFalse("models" in imports)
 
+    def test_get_all_imports_treats_scanned_package_as_local(self):
+        """
+        Test that scanning a package directory itself doesn't report the
+        package as its own dependency, while a plain folder that merely
+        shares an external package's name still doesn't hide the import
+        """
+        with tempfile.TemporaryDirectory() as project:
+            package = os.path.join(project, "mypkg")
+            os.makedirs(package)
+            with open(os.path.join(package, "__init__.py"), "w") as f:
+                f.write("import mypkg.sub\nimport requests\n")
+            with open(os.path.join(package, "sub.py"), "w") as f:
+                f.write("VALUE = 1\n")
+
+            self.assertEqual(pipreqs.get_all_imports(package), ["requests"])
+            # A trailing slash spells the same scanned root
+            self.assertEqual(
+                pipreqs.get_all_imports(package + os.sep), ["requests"]
+            )
+
+            plain = os.path.join(project, "requests")
+            os.makedirs(plain)
+            with open(os.path.join(plain, "app.py"), "w") as f:
+                f.write("import requests\n")
+            self.assertEqual(pipreqs.get_all_imports(plain), ["requests"])
+
     def test_get_all_imports_does_not_hide_imports_behind_plain_dirs(self):
         with tempfile.TemporaryDirectory() as project:
             with open(os.path.join(project, "app.py"), "w") as f:
