@@ -691,6 +691,13 @@ class TestPipreqs(unittest.TestCase):
         ]
         self.assertEqual(actual_output, expected_output)
 
+    def test_get_pkg_names_maps_fitz_to_pymupdf(self):
+        """
+        Test that the legacy fitz import maps to PyMuPDF, not the
+        unrelated fitz package on PyPI
+        """
+        self.assertEqual(pipreqs.get_pkg_names(["fitz"]), ["PyMuPDF"])
+
     def test_get_pkg_names_keeps_requests_lowercase(self):
         self.assertEqual(pipreqs.get_pkg_names(["requests"]), ["requests"])
 
