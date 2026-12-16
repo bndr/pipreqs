@@ -664,6 +664,7 @@ fedora:python_fedora
 ffmpeg:ffmpeg_python
 fias:ailove_django_fias
 fiftyone_degrees:51degrees_mobile_detector
+fitz:PyMuPDF
 five:five.customerize
 five:five.globalrequest
 five:five.intid
