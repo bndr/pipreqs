@@ -10,11 +10,19 @@ on:
 
 jobs:
     run_tests:
-        runs-on: ubuntu-24.04
+        runs-on: ${{ matrix.os }}
         strategy:
             fail-fast: false
             matrix:
+                os: [ubuntu-24.04]
                 python-version: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14', 'pypy-3.11']
+                # Every Python version on Linux, plus the newest on Windows and
+                # macOS to catch platform bugs (encodings, line endings, paths).
+                include:
+                    - os: windows-latest
+                      python-version: '3.14'
+                    - os: macos-latest
+                      python-version: '3.14'
 
         steps:
             - name: Checkout repository
