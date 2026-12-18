@@ -102,6 +102,19 @@ up and the extras are kept in the generated requirement.
     acme_widgets:acme-widgets
     $ pipreqs --mapping-file package-mapping.txt /home/project/location
 
+Local module name collisions
+----------------------------
+
+``pipreqs`` treats Python files and importable package directories in the
+scanned tree as local modules. If one of those names matches an external
+import, the matching import is omitted from the generated requirements.
+
+For example, a local file named ``yaml.py`` can hide an external
+``import yaml`` even when that file is in a subdirectory and is not the
+module used by the importing code. Rename the conflicting local module when
+possible. If the directory containing it does not need to be scanned, ignore
+that directory, for example ``--ignore util``.
+
 Why not pip freeze?
 -------------------
 
