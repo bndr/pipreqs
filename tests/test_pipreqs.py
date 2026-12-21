@@ -1943,6 +1943,41 @@ class TestPipreqs(unittest.TestCase):
                 ],
             )
 
+    def test_parse_requirements_digit_leading_names(self):
+        """
+        Test that requirements whose distribution name starts with a digit
+        are parsed, so diff and clean can see them, while a bare archive
+        filename is not mistaken for a requirement
+        """
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            with open(requirements_path, "w") as requirements:
+                requirements.write(
+                    "3to2==1.1.1\n"
+                    "51degrees-mobile-detector>=4.0\n"
+                    "3to2-1.1.1.tar.gz\n"
+                    "requests==2.0\n"
+                )
+
+            self.assertListEqual(
+                pipreqs.parse_requirements(requirements_path),
+                [
+                    {"name": "3to2", "version": "1.1.1"},
+                    {"name": "51degrees-mobile-detector", "version": "4.0"},
+                    {"name": "requests", "version": "2.0"},
+                ],
+            )
+            self.assertEqual(
+                pipreqs.compare_modules(requirements_path, [{"name": "requests"}]),
+                {"3to2", "51degrees-mobile-detector"},
+            )
+
+            pipreqs.clean(requirements_path, [{"name": "requests"}])
+            with open(requirements_path, "r") as requirements:
+                self.assertEqual(
+                    requirements.read(), "3to2-1.1.1.tar.gz\nrequests==2.0\n"
+                )
+
     @patch("sys.exit")
     def test_parse_requirements_handles_file_not_found(self, exit_mock):
         captured_output = StringIO()
