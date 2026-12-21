@@ -780,7 +780,13 @@ def parse_requirements(file_):
                         modules.append(module)
                     continue
 
-        if not x[0].isalpha():
+        if not x[0].isalpha() and not (
+            re.match(r"^[0-9][A-Za-z0-9._-]*(\[[^\]]+\])?\s*(?:[<>=!~;]|$)", x)
+            and not re.search(r"\.(?:tar\.gz|tgz|tar\.bz2|tar\.xz|whl|zip)$", x, re.I)
+        ):
+            # Distribution names may start with a digit (3to2,
+            # 51degrees-mobile-detector); other non-letter lines (bare
+            # archive filenames, option lines) are not requirements.
             continue
         # Drop the environment marker (PEP 508): in
         # requests[security] ; python_version >= "3.10" the >= belongs
