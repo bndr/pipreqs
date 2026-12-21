@@ -766,10 +766,12 @@ def parse_requirements(file_):
         if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", x):
             # A bare URL has no distribution name for clean or diff to match.
             continue
+        # Only whitespace starts an inline comment, so URL fragments stay intact.
+        x = re.split(r"\s+#", x, maxsplit=1)[0]
         if "@" in x:
             try:
                 requirement = Requirement(
-                    re.split(r"\s+(?:#|--(?:hash|config-settings)(?:=|\s))", x, maxsplit=1)[0]
+                    re.split(r"\s+--(?:hash|config-settings)(?:=|\s)", x, maxsplit=1)[0]
                 )
             except InvalidRequirement:
                 pass
