@@ -699,6 +699,28 @@ class TestPipreqs(unittest.TestCase):
         ]
         self.assertEqual(actual_output, expected_output)
 
+    def test_get_pkg_names_maps_scientific_and_system_imports(self):
+        """
+        Test that imports whose own name is absent from PyPI map to the
+        distributions that provide them (umap, sksurv, skopt, ot, nmap,
+        vlc, pythonosc and the pywin32 modules)
+        """
+        pkgs = ["nmap", "ot", "pythonosc", "skopt", "sksurv", "umap", "vlc"]
+        actual_output = pipreqs.get_pkg_names(pkgs)
+        expected_output = [
+            "pot",
+            "python_nmap",
+            "python_osc",
+            "python_vlc",
+            "scikit_optimize",
+            "scikit_survival",
+            "umap_learn",
+        ]
+        self.assertEqual(actual_output, expected_output)
+
+        pkgs = ["pythoncom", "win32api", "win32clipboard", "win32com", "win32con"]
+        self.assertEqual(pipreqs.get_pkg_names(pkgs), ["pywin32"])
+
     def test_get_pkg_names_maps_scientific_packages(self):
         """
         Test that skimage, Bio and mpl_toolkits map to the projects that
