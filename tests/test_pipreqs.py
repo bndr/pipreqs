@@ -1682,6 +1682,20 @@ class TestPipreqs(unittest.TestCase):
             with open(requirements_path, encoding="utf-8") as requirements:
                 self.assertEqual(requirements.read(), "# 项目依赖\ndocopt==0.6.2\n")
 
+    def test_clean_keeps_used_requirement_with_inline_comment(self):
+        with TemporaryDirectory() as temp_dir:
+            requirements_path = os.path.join(temp_dir, "requirements.txt")
+            used = "requests  # HTTP client\n"
+            with open(requirements_path, "w") as requirements:
+                requirements.write(used + "docopt==0.6.2  # old CLI\n")
+
+            imports = [{"name": "requests"}]
+            self.assertEqual(pipreqs.compare_modules(requirements_path, imports), {"docopt"})
+            pipreqs.clean(requirements_path, imports)
+
+            with open(requirements_path) as requirements:
+                self.assertEqual(requirements.read(), used)
+
     def test_clean_keeps_requirement_with_unused_name_prefix(self):
         with TemporaryDirectory() as temp_dir:
             requirements_path = os.path.join(temp_dir, "requirements.txt")
