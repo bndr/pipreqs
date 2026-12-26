@@ -353,17 +353,6 @@ authzpolicy:AuthzPolicyPlugin
 autobahn:autobahn_rce
 avatar:geonode_avatar
 awebview:android_webview
-azure:azure_common
-azure:azure_mgmt_common
-azure:azure_mgmt_compute
-azure:azure_mgmt_network
-azure:azure_mgmt_nspkg
-azure:azure_mgmt_resource
-azure:azure_mgmt_storage
-azure:azure_nspkg
-azure:azure_servicebus
-azure:azure_servicemanagement_legacy
-azure:azure_storage
 b2gcommands:b2g_commands
 b2gperf:b2gperf_v1.3
 b2gperf:b2gperf_v1.4
