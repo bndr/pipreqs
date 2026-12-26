@@ -971,24 +971,30 @@ def init(args):
 
     if args["--use-local"]:
         logging.debug("Getting package information ONLY from local installation.")
-        imports = get_import_local(candidates, encoding=encoding)
     else:
         logging.debug("Getting packages information from Local/PyPI")
-        local = get_import_local(candidates, encoding=encoding)
+    local = get_import_local(candidates, encoding=encoding)
 
-        # check if candidate name is found in
-        # the list of exported modules, installed locally
-        # and the package name is not in the list of local module names
-        # it add to difference
-        found_locally = {
-            _normalize_name(_split_extras(name)[0])
-            for package in local
-            for name in [package["name"]] + package["exports"]
-        }
-        difference = [
-            x for x in candidates if _normalize_name(_split_extras(x)[0]) not in found_locally
-        ]
+    # check if candidate name is found in
+    # the list of exported modules, installed locally
+    # and the package name is not in the list of local module names
+    # it add to difference
+    found_locally = {
+        _normalize_name(_split_extras(name)[0])
+        for package in local
+        for name in [package["name"]] + package["exports"]
+    }
+    difference = [
+        x for x in candidates if _normalize_name(_split_extras(x)[0]) not in found_locally
+    ]
 
+    if args.get("--diff") or args.get("--clean"):
+        # Only names are compared, so an import counts as used even if it
+        # isn't installed or the package index can't resolve it.
+        imports = local + [{"name": name, "version": None} for name in difference]
+    elif args["--use-local"]:
+        imports = local
+    else:
         imports = local + get_imports_info(difference, proxy=proxy, pypi_server=pypi_server)
     # The same package can be installed in more than one place on sys.path;
     # keep the first hit, which is the copy Python imports.

@@ -1104,6 +1104,44 @@ class TestPipreqs(unittest.TestCase):
             for item in self.modules2:
                 self.assertTrue(item.lower() in data)
 
+    @patch("pipreqs.pipreqs.requests.get", side_effect=requests.exceptions.ConnectionError)
+    @patch("pipreqs.pipreqs.get_import_local")
+    @patch("pipreqs.pipreqs.get_all_imports", return_value=["sample_import", "internal_lib"])
+    def test_init_diff_and_clean_keep_unresolved_imports(self, _imports, get_import_local_mock, get_mock):
+        """
+        Test that --diff/--clean don't treat an imported package as unused
+        because it isn't installed and the package index can't resolve it.
+        """
+        get_import_local_mock.return_value = [
+            {"name": "sample-package", "version": "1.2.6", "exports": ["sample_import"]},
+        ]
+        original = "sample-package==1.2.6\ninternal-lib==1.2.0\nsample-import==0.1\n"
+        for use_local in (False, True):
+            with self.subTest(use_local=use_local):
+                with open(self.requirements_path, "w") as f:
+                    f.write(original)
+                args = {
+                    "<path>": self.project,
+                    "--savepath": None,
+                    "--print": False,
+                    "--use-local": use_local,
+                    "--force": None,
+                    "--proxy": None,
+                    "--pypi-server": None,
+                    "--diff": self.requirements_path,
+                    "--clean": None,
+                    "--mode": None,
+                }
+                with patch("pipreqs.pipreqs.logging.info") as info:
+                    pipreqs.init(args)
+                message = info.call_args[0][0]
+                self.assertTrue(message.endswith("imported: sample-import"), message)
+
+                pipreqs.init({**args, "--diff": None, "--clean": self.requirements_path})
+                with open(self.requirements_path, "r") as f:
+                    self.assertEqual(f.read(), "sample-package==1.2.6\ninternal-lib==1.2.0\n")
+        get_mock.assert_not_called()
+
     @patch("pipreqs.pipreqs.diff")
     @patch("pipreqs.pipreqs.get_all_imports", return_value=[])
     def test_init_savepath_existing_file_does_not_block_diff(self, get_all_imports_mock, diff_mock):
