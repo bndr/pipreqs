@@ -764,6 +764,13 @@ class TestPipreqs(unittest.TestCase):
         """
         self.assertEqual(pipreqs.get_pkg_names(["fitz"]), ["PyMuPDF"])
 
+    def test_get_pkg_names_maps_ruamel_to_ruamel_yaml(self):
+        """
+        Test that the ruamel namespace maps to ruamel.yaml, not to the
+        ruamel.base helper package
+        """
+        self.assertEqual(pipreqs.get_pkg_names(["ruamel"]), ["ruamel.yaml"])
+
     def test_get_pkg_names_keeps_requests_lowercase(self):
         self.assertEqual(pipreqs.get_pkg_names(["requests"]), ["requests"])
 
