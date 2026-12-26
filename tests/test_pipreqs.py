@@ -740,6 +740,15 @@ class TestPipreqs(unittest.TestCase):
         expected_output += ["scikit_plot", "TA_Lib"]
         self.assertEqual(actual_output, expected_output)
 
+    def test_get_pkg_names_maps_socks_barcode_and_fpdf(self):
+        """
+        Test that socks, barcode and fpdf map to the maintained projects
+        that provide them (PySocks, python-barcode, fpdf2), not the
+        long-unmaintained SocksiPy-branch / barcode-generator / fpdf
+        """
+        actual_output = pipreqs.get_pkg_names(["socks", "barcode", "fpdf"])
+        self.assertEqual(actual_output, ["fpdf2", "PySocks", "python_barcode"])
+
     def test_get_pkg_names_maps_django_apps(self):
         """
         Test that common Django apps map to their PyPI package names
