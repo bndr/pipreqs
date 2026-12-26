@@ -843,6 +843,7 @@ nested:baojinhuan
 nester:Amauri
 nester:abofly
 nester:bssm_pythonSig
+nmap:python_nmap
 novaclient:python_novaclient
 oauth2_provider:alauda_django_oauth
 oauth2client:oauth2client
@@ -857,6 +858,7 @@ oslo_utils:oslo.utils
 oss:alioss
 oss:aliyun_python_sdk_oss
 oss:aliyunoss
+ot:pot
 output:cashew
 owslib:OWSLib
 packetdiag:nwdiag
@@ -1006,8 +1008,10 @@ pysynth_e:PySynth
 pysynth_p:PySynth
 pysynth_s:PySynth
 pysynth_samp:PySynth
+pythoncom:pywin32
 pythongettext:python_gettext
 pythonjsonlogger:python_json_logger
+pythonosc:python_osc
 pyutilib:PyUtilib
 pywintypes:pywin32
 pyximport:Cython
@@ -1068,6 +1072,8 @@ sittercommon:cerebrod
 skbio:scikit_bio
 skimage:scikit-image
 sklearn:scikit-learn
+skopt:scikit_optimize
+sksurv:scikit_survival
 slack:slackclient
 slugify:unicode_slugify
 slugify:python-slugify
@@ -1140,6 +1146,7 @@ twisted:Twisted
 twitter:python_twitter
 txclib:transifex_client
 u115:115wangpan
+umap:umap_learn
 unidecode:Unidecode
 universe:ansible_universe
 usb:pyusb
@@ -1152,6 +1159,7 @@ valentine:ab
 validate:configobj
 version:chartio
 virtualenvapi:ar_virtualenv_api
+vlc:python_vlc
 vyatta:brocade_plugins
 webdav:Zope2
 weblogolib:weblogo
@@ -1163,6 +1171,10 @@ wheezy:wheezy.caching
 wheezy:wheezy.core
 wheezy:wheezy.http
 wikklytext:tiddlywebwiki
+win32api:pywin32
+win32clipboard:pywin32
+win32com:pywin32
+win32con:pywin32
 winreg:future
 win32gui:pywin32
 winrm:pywinrm
