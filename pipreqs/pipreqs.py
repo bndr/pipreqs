@@ -141,7 +141,17 @@ def _open(filename=None, mode="r"):
 
 # Namespace packages shared by many distributions, where the top-level name
 # alone doesn't say which package is needed.
-NAMESPACE_PARENTS = ("google", "google.cloud")
+NAMESPACE_PARENTS = (
+    "google",
+    "google.cloud",
+    "opentelemetry",
+    "opentelemetry.sdk",
+    "opentelemetry.exporter",
+    "opentelemetry.exporter.otlp",
+    "opentelemetry.exporter.otlp.proto",
+    "opentelemetry.instrumentation",
+    "opentelemetry.propagator",
+)
 GOOGLE_PACKAGES = {
     "protobuf": "protobuf",
     "auth": "google_auth",
@@ -155,24 +165,72 @@ GOOGLE_CLOUD_PACKAGES = {
     "secretmanager": "google_cloud_secret_manager",
     "resourcemanager": "google_cloud_resource_manager",
 }
+# OpenTelemetry namespace packages. Explicit mapping from full dotted import
+# prefix to PyPI distribution name (dist-info uses underscores). Longest matching
+# prefix wins. Everything else falls back to opentelemetry_api.
+OPENTELEMETRY_PACKAGES = {
+    # OpenTelemetry API package
+    "opentelemetry": "opentelemetry_api",
+    "opentelemetry.trace": "opentelemetry_api",
+    "opentelemetry.metrics": "opentelemetry_api",
+    "opentelemetry.baggage": "opentelemetry_api",
+    "opentelemetry.context": "opentelemetry_api",
+    "opentelemetry.propagate": "opentelemetry_api",
+    "opentelemetry._logs": "opentelemetry_api",
+    "opentelemetry.attributes": "opentelemetry_api",
+    "opentelemetry.environment_variables": "opentelemetry_api",
+    "opentelemetry.version": "opentelemetry_api",
+    # SDK package (any depth)
+    "opentelemetry.sdk": "opentelemetry_sdk",
+    # Semantic conventions
+    "opentelemetry.semantic_conventions": "opentelemetry_semantic_conventions",
+    # Exporter packages
+    "opentelemetry.exporter.otlp.proto.grpc": "opentelemetry_exporter_otlp_proto_grpc",
+    "opentelemetry.exporter.otlp.proto.http": "opentelemetry_exporter_otlp_proto_http",
+    "opentelemetry.exporter.prometheus": "opentelemetry_exporter_prometheus",
+    "opentelemetry.exporter.jaeger.thrift": "opentelemetry_exporter_jaeger_thrift",
+    "opentelemetry.exporter.zipkin.json": "opentelemetry_exporter_zipkin_json",
+    # Instrumentation packages
+    "opentelemetry.instrumentation": "opentelemetry_instrumentation_flask",
+    "opentelemetry.instrumentation.flask": "opentelemetry_instrumentation_flask",
+    "opentelemetry.instrumentation.django": "opentelemetry_instrumentation_django",
+    "opentelemetry.instrumentation.requests": "opentelemetry_instrumentation_requests",
+    "opentelemetry.instrumentation.aws_lambda": "opentelemetry_instrumentation_aws_lambda",
+    "opentelemetry.instrumentation.system_metrics": "opentelemetry_instrumentation_system_metrics",
+    "opentelemetry.instrumentation.psycopg": "opentelemetry_instrumentation_psycopg",
+    "opentelemetry.instrumentation.urllib3": "opentelemetry_instrumentation_urllib3",
+    # Propagator packages
+    "opentelemetry.propagator.aws_xray": "opentelemetry_propagator_aws_xray",
+    "opentelemetry.propagator.b3": "opentelemetry_propagator_b3",
+}
 
 
 def get_import_package(name):
     """Reduce a dotted import to the name used to look up its package.
 
     Normally that's the top-level module (``django.conf`` -> ``django``), but
-    for the google namespace it is the distribution, e.g.
-    ``google.cloud.storage`` -> ``google_cloud_storage``. Anything not
+    for namespaced namespaces it is the distribution, e.g.
+    ``google.cloud.storage`` -> ``google_cloud_storage`` and
+    ``opentelemetry.sdk.trace`` -> ``opentelemetry_sdk``. Anything not
     recognised falls back to the top-level name.
     """
     parts = name.split(".")
-    if parts[0] != "google" or len(parts) < 2:
-        return parts[0]
-    if parts[1] == "cloud" and len(parts) > 2 and parts[2].isidentifier():
-        # Strip API version suffixes: pubsub_v1 -> pubsub, vision_v1p3beta1 -> vision
-        module = re.sub(r"_v\d+\w*$", "", parts[2])
-        return GOOGLE_CLOUD_PACKAGES.get(module, "google_cloud_" + module)
-    return GOOGLE_PACKAGES.get(parts[1], parts[0])
+    if parts[0] == "google":
+        if len(parts) < 2:
+            return parts[0]
+        if parts[1] == "cloud" and len(parts) > 2 and parts[2].isidentifier():
+            # Strip API version suffixes: pubsub_v1 -> pubsub, vision_v1p3beta1 -> vision
+            module = re.sub(r"_v\d+\w*$", "", parts[2])
+            return GOOGLE_CLOUD_PACKAGES.get(module, "google_cloud_" + module)
+        return GOOGLE_PACKAGES.get(parts[1], parts[0])
+    if parts[0] == "opentelemetry":
+        # Longest matching prefix wins
+        for i in range(len(parts), 0, -1):
+            prefix = ".".join(parts[:i])
+            if prefix in OPENTELEMETRY_PACKAGES:
+                return OPENTELEMETRY_PACKAGES[prefix]
+        return "opentelemetry_api"
+    return parts[0]
 
 
 def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links=True, ignore_errors=False):

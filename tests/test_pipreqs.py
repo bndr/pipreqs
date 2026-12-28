@@ -438,6 +438,38 @@ class TestPipreqs(unittest.TestCase):
             ("google.genai", "google_genai"),
             ("google.colab", "google"),
             ("google", "google"),
+            # OpenTelemetry namespace
+            ("opentelemetry", "opentelemetry_api"),
+            ("opentelemetry.trace", "opentelemetry_api"),
+            ("opentelemetry.metrics", "opentelemetry_api"),
+            ("opentelemetry.baggage", "opentelemetry_api"),
+            ("opentelemetry.context", "opentelemetry_api"),
+            ("opentelemetry.propagate", "opentelemetry_api"),
+            ("opentelemetry._logs", "opentelemetry_api"),
+            ("opentelemetry.attributes", "opentelemetry_api"),
+            ("opentelemetry.environment_variables", "opentelemetry_api"),
+            ("opentelemetry.version", "opentelemetry_api"),
+            ("opentelemetry.sdk", "opentelemetry_sdk"),
+            ("opentelemetry.sdk.trace", "opentelemetry_sdk"),
+            ("opentelemetry.sdk.trace.export", "opentelemetry_sdk"),
+            ("opentelemetry.semantic_conventions", "opentelemetry_semantic_conventions"),
+            ("opentelemetry.exporter.otlp.proto.grpc", "opentelemetry_exporter_otlp_proto_grpc"),
+            ("opentelemetry.exporter.otlp.proto.http", "opentelemetry_exporter_otlp_proto_http"),
+            ("opentelemetry.exporter.prometheus", "opentelemetry_exporter_prometheus"),
+            ("opentelemetry.exporter.jaeger.thrift", "opentelemetry_exporter_jaeger_thrift"),
+            ("opentelemetry.exporter.zipkin.json", "opentelemetry_exporter_zipkin_json"),
+            ("opentelemetry.instrumentation.flask", "opentelemetry_instrumentation_flask"),
+            ("opentelemetry.instrumentation.django", "opentelemetry_instrumentation_django"),
+            ("opentelemetry.instrumentation.requests", "opentelemetry_instrumentation_requests"),
+            ("opentelemetry.instrumentation.aws_lambda", "opentelemetry_instrumentation_aws_lambda"),
+            ("opentelemetry.instrumentation.system_metrics", "opentelemetry_instrumentation_system_metrics"),
+            ("opentelemetry.instrumentation.psycopg", "opentelemetry_instrumentation_psycopg"),
+            ("opentelemetry.instrumentation.urllib3", "opentelemetry_instrumentation_urllib3"),
+            ("opentelemetry.propagator.aws_xray", "opentelemetry_propagator_aws_xray"),
+            ("opentelemetry.propagator.b3", "opentelemetry_propagator_b3"),
+            # Unknown opentelemetry.* falls back to opentelemetry_api
+            ("opentelemetry.unknown_package", "opentelemetry_api"),
+            ("opentelemetry.sdk.unknown_submodule", "opentelemetry_sdk"),
         ]
         for name, expected in cases:
             with self.subTest(name=name):
@@ -468,6 +500,35 @@ class TestPipreqs(unittest.TestCase):
                 "google_cloud_translate",
                 "google_genai",
                 "protobuf",
+            ],
+        )
+
+    def test_get_all_imports_opentelemetry_namespace(self):
+        """
+        Test that every import style for OpenTelemetry namespace packages
+        resolves to the right distribution, and the bare namespace maps to
+        opentelemetry_api.
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "app.py"), "w") as f:
+                f.write(
+                    "import opentelemetry.trace\n"
+                    "import opentelemetry.sdk.trace\n"
+                    "from opentelemetry.instrumentation import flask\n"
+                    "from opentelemetry.exporter.otlp.proto import grpc\n"
+                    "from opentelemetry.propagator import aws_xray\n"
+                    "import opentelemetry\n"
+                )
+            imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(
+            sorted(imports),
+            [
+                "opentelemetry_api",
+                "opentelemetry_exporter_otlp_proto_grpc",
+                "opentelemetry_instrumentation_flask",
+                "opentelemetry_propagator_aws_xray",
+                "opentelemetry_sdk",
             ],
         )
 
