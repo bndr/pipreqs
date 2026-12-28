@@ -438,6 +438,20 @@ class TestPipreqs(unittest.TestCase):
             ("google.genai", "google_genai"),
             ("google.colab", "google"),
             ("google", "google"),
+            ("azure.identity", "azure_identity"),
+            ("azure.core.exceptions", "azure_core"),
+            ("azure.cosmos.aio", "azure_cosmos"),
+            ("azure.storage.blob", "azure_storage_blob"),
+            ("azure.storage.blob.aio", "azure_storage_blob"),
+            ("azure.storage.file.share", "azure_storage_file_share"),
+            ("azure.storage.fileshare", "azure_storage_file_share"),
+            ("azure.messaging.servicebus", "azure_messaging_servicebus"),
+            ("azure.mgmt.compute.models", "azure_mgmt_compute"),
+            ("azure.keyvault.secrets", "azure_keyvault_secrets"),
+            ("azure.ai.textanalytics", "azure_ai_textanalytics"),
+            ("azure.search.documents", "azure_search_documents"),
+            ("azure", "azure"),
+            ("azure.*", "azure"),
         ]
         for name, expected in cases:
             with self.subTest(name=name):
@@ -468,6 +482,31 @@ class TestPipreqs(unittest.TestCase):
                 "google_cloud_translate",
                 "google_genai",
                 "protobuf",
+            ],
+        )
+
+    def test_get_all_imports_azure_namespace(self):
+        """
+        Test that azure namespace imports resolve to their distributions
+        instead of collapsing to the legacy azure_storage mapping
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "app.py"), "w") as f:
+                f.write(
+                    "from azure.identity import DefaultAzureCredential\n"
+                    "from azure.storage import blob\n"
+                    "import azure.mgmt.compute\n"
+                    "from azure import cosmos\n"
+                )
+            imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(
+            sorted(imports),
+            [
+                "azure_cosmos",
+                "azure_identity",
+                "azure_mgmt_compute",
+                "azure_storage_blob",
             ],
         )
 

@@ -141,7 +141,24 @@ def _open(filename=None, mode="r"):
 
 # Namespace packages shared by many distributions, where the top-level name
 # alone doesn't say which package is needed.
-NAMESPACE_PARENTS = ("google", "google.cloud")
+NAMESPACE_PARENTS = (
+    "google",
+    "google.cloud",
+    "azure",
+    "azure.ai",
+    "azure.communication",
+    "azure.data",
+    "azure.digitaltwins",
+    "azure.iot",
+    "azure.keyvault",
+    "azure.maps",
+    "azure.messaging",
+    "azure.mgmt",
+    "azure.mixedreality",
+    "azure.monitor",
+    "azure.search",
+    "azure.storage",
+)
 GOOGLE_PACKAGES = {
     "protobuf": "protobuf",
     "auth": "google_auth",
@@ -166,6 +183,37 @@ def get_import_package(name):
     recognised falls back to the top-level name.
     """
     parts = name.split(".")
+    if parts[0] == "azure":
+        if len(parts) < 2 or not parts[1].isidentifier():
+            return "azure"
+        # azure.storage.fileshare is azure-storage-file-share.
+        if parts[:3] == ["azure", "storage", "fileshare"]:
+            return "azure_storage_file_share"
+        # azure.storage.file.share is azure-storage-file-share, one level
+        # deeper than the other azure.storage.* distributions.
+        if parts[:3] == ["azure", "storage", "file"] and len(parts) > 3 and parts[3].isidentifier():
+            return "azure_storage_file_" + parts[3]
+        # Families whose distribution includes the third segment, e.g.
+        # azure.storage.blob -> azure-storage-blob and
+        # azure.mgmt.compute -> azure-mgmt-compute. Other azure packages
+        # stop at the second segment, e.g. azure.cosmos.aio -> azure-cosmos.
+        if parts[1] in {
+            "ai",
+            "communication",
+            "data",
+            "digitaltwins",
+            "iot",
+            "keyvault",
+            "maps",
+            "messaging",
+            "mgmt",
+            "mixedreality",
+            "monitor",
+            "search",
+            "storage",
+        } and len(parts) > 2 and parts[2].isidentifier():
+            return "azure_{0}_{1}".format(parts[1], parts[2])
+        return "azure_" + parts[1]
     if parts[0] != "google" or len(parts) < 2:
         return parts[0]
     if parts[1] == "cloud" and len(parts) > 2 and parts[2].isidentifier():
