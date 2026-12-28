@@ -421,7 +421,7 @@ bambu:bambu_sites
 banana:Bananas
 banana:banana.maya
 bang:bangtext
-barcode:barcode_generator
+barcode:python_barcode
 bark:bark_ssg
 barking_owl:BarkingOwl
 bart:bart_py
@@ -680,6 +680,7 @@ flaskext:Flask_Bcrypt
 flvscreen:vnc2flv
 followit:django_followit
 forge:pyforge
+fpdf:fpdf2
 formencode:FormEncode
 formtools:django_formtools
 fourch:4ch
@@ -1083,7 +1084,7 @@ snappy:ctypes_snappy
 socketio:python-socketio
 socketserver:pies2overrides
 sockjs:sockjs_tornado
-socks:SocksiPy_branch
+socks:PySocks
 solr:solrpy
 solution:Solution
 sonnet:dm_sonnet
