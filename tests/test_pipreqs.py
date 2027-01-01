@@ -449,15 +449,13 @@ class TestPipreqs(unittest.TestCase):
             ("opentelemetry.attributes", "opentelemetry_api"),
             ("opentelemetry.environment_variables", "opentelemetry_api"),
             ("opentelemetry.version", "opentelemetry_api"),
-            ("opentelemetry.sdk", "opentelemetry_sdk"),
-            ("opentelemetry.sdk.trace", "opentelemetry_sdk"),
-            ("opentelemetry.sdk.trace.export", "opentelemetry_sdk"),
-            ("opentelemetry.semantic_conventions", "opentelemetry_semantic_conventions"),
-            ("opentelemetry.exporter.otlp.proto.grpc", "opentelemetry_exporter_otlp_proto_grpc"),
-            ("opentelemetry.exporter.otlp.proto.http", "opentelemetry_exporter_otlp_proto_http"),
-            ("opentelemetry.exporter.prometheus", "opentelemetry_exporter_prometheus"),
-            ("opentelemetry.exporter.jaeger.thrift", "opentelemetry_exporter_jaeger_thrift"),
-            ("opentelemetry.exporter.zipkin.json", "opentelemetry_exporter_zipkin_json"),
+            # Instrumentation base package (bare + own modules)
+            ("opentelemetry.instrumentation", "opentelemetry_instrumentation"),
+            ("opentelemetry.instrumentation.instrumentor", "opentelemetry_instrumentation"),
+            ("opentelemetry.instrumentation.utils", "opentelemetry_instrumentation"),
+            # Convention: instrumentation.<x> -> opentelemetry_instrumentation_<x>
+            ("opentelemetry.instrumentation.fastapi", "opentelemetry_instrumentation_fastapi"),
+            ("opentelemetry.instrumentation.redis", "opentelemetry_instrumentation_redis"),
             ("opentelemetry.instrumentation.flask", "opentelemetry_instrumentation_flask"),
             ("opentelemetry.instrumentation.django", "opentelemetry_instrumentation_django"),
             ("opentelemetry.instrumentation.requests", "opentelemetry_instrumentation_requests"),
@@ -465,8 +463,23 @@ class TestPipreqs(unittest.TestCase):
             ("opentelemetry.instrumentation.system_metrics", "opentelemetry_instrumentation_system_metrics"),
             ("opentelemetry.instrumentation.psycopg", "opentelemetry_instrumentation_psycopg"),
             ("opentelemetry.instrumentation.urllib3", "opentelemetry_instrumentation_urllib3"),
-            ("opentelemetry.propagator.aws_xray", "opentelemetry_propagator_aws_xray"),
-            ("opentelemetry.propagator.b3", "opentelemetry_propagator_b3"),
+            ("opentelemetry.sdk", "opentelemetry_sdk"),
+            ("opentelemetry.sdk.trace", "opentelemetry_sdk"),
+            ("opentelemetry.sdk.trace.export", "opentelemetry_sdk"),
+            # Semantic conventions (import path is opentelemetry.semconv)
+            ("opentelemetry.semconv", "opentelemetry_semantic_conventions"),
+            # Proto
+            ("opentelemetry.proto", "opentelemetry_proto"),
+            # Exporter packages
+            ("opentelemetry.exporter.otlp.proto.grpc", "opentelemetry_exporter_otlp_proto_grpc"),
+            ("opentelemetry.exporter.otlp.proto.http", "opentelemetry_exporter_otlp_proto_http"),
+            ("opentelemetry.exporter.prometheus", "opentelemetry_exporter_prometheus"),
+            ("opentelemetry.exporter.jaeger.thrift", "opentelemetry_exporter_jaeger_thrift"),
+            ("opentelemetry.exporter.zipkin.json", "opentelemetry_exporter_zipkin_json"),
+            ("opentelemetry.exporter.zipkin.proto.http", "opentelemetry_exporter_zipkin_proto_http"),
+            # Propagator packages (plural import path)
+            ("opentelemetry.propagators.aws", "opentelemetry_propagator_aws_xray"),
+            ("opentelemetry.propagators.b3", "opentelemetry_propagator_b3"),
             # Unknown opentelemetry.* falls back to opentelemetry_api
             ("opentelemetry.unknown_package", "opentelemetry_api"),
             ("opentelemetry.sdk.unknown_submodule", "opentelemetry_sdk"),
@@ -515,8 +528,15 @@ class TestPipreqs(unittest.TestCase):
                     "import opentelemetry.trace\n"
                     "import opentelemetry.sdk.trace\n"
                     "from opentelemetry.instrumentation import flask\n"
+                    "from opentelemetry.instrumentation import fastapi\n"
+                    "from opentelemetry.instrumentation import redis\n"
                     "from opentelemetry.exporter.otlp.proto import grpc\n"
-                    "from opentelemetry.propagator import aws_xray\n"
+                    "from opentelemetry.exporter.zipkin.proto import http\n"
+                    "from opentelemetry.propagators.aws import AwsXRayPropagator\n"
+                    "from opentelemetry.propagators import b3\n"
+                    "import opentelemetry.semconv\n"
+                    "import opentelemetry.proto\n"
+                    "import opentelemetry.instrumentation\n"
                     "import opentelemetry\n"
                 )
             imports = pipreqs.get_all_imports(project)
@@ -526,9 +546,16 @@ class TestPipreqs(unittest.TestCase):
             [
                 "opentelemetry_api",
                 "opentelemetry_exporter_otlp_proto_grpc",
+                "opentelemetry_exporter_zipkin_proto_http",
+                "opentelemetry_instrumentation",
+                "opentelemetry_instrumentation_fastapi",
                 "opentelemetry_instrumentation_flask",
+                "opentelemetry_instrumentation_redis",
                 "opentelemetry_propagator_aws_xray",
+                "opentelemetry_propagator_b3",
+                "opentelemetry_proto",
                 "opentelemetry_sdk",
+                "opentelemetry_semantic_conventions",
             ],
         )
 

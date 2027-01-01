@@ -149,8 +149,9 @@ NAMESPACE_PARENTS = (
     "opentelemetry.exporter",
     "opentelemetry.exporter.otlp",
     "opentelemetry.exporter.otlp.proto",
+    "opentelemetry.exporter.zipkin.proto",
     "opentelemetry.instrumentation",
-    "opentelemetry.propagator",
+    "opentelemetry.propagators",
 )
 GOOGLE_PACKAGES = {
     "protobuf": "protobuf",
@@ -168,9 +169,13 @@ GOOGLE_CLOUD_PACKAGES = {
 # OpenTelemetry namespace packages. Explicit mapping from full dotted import
 # prefix to PyPI distribution name (dist-info uses underscores). Longest matching
 # prefix wins. Everything else falls back to opentelemetry_api.
+#
+# Note: instrumentation submodules use the convention
+# ``opentelemetry.instrumentation.<x> -> opentelemetry_instrumentation_<x>``
+# (handled in get_import_package), except the base package's own modules
+# (instrumentor, utils) which map to opentelemetry_instrumentation.
 OPENTELEMETRY_PACKAGES = {
     # OpenTelemetry API package
-    "opentelemetry": "opentelemetry_api",
     "opentelemetry.trace": "opentelemetry_api",
     "opentelemetry.metrics": "opentelemetry_api",
     "opentelemetry.baggage": "opentelemetry_api",
@@ -180,28 +185,25 @@ OPENTELEMETRY_PACKAGES = {
     "opentelemetry.attributes": "opentelemetry_api",
     "opentelemetry.environment_variables": "opentelemetry_api",
     "opentelemetry.version": "opentelemetry_api",
+    # Instrumentation base package own modules (exceptions)
+    "opentelemetry.instrumentation.instrumentor": "opentelemetry_instrumentation",
+    "opentelemetry.instrumentation.utils": "opentelemetry_instrumentation",
     # SDK package (any depth)
     "opentelemetry.sdk": "opentelemetry_sdk",
-    # Semantic conventions
-    "opentelemetry.semantic_conventions": "opentelemetry_semantic_conventions",
+    # Semantic conventions (import path is opentelemetry.semconv)
+    "opentelemetry.semconv": "opentelemetry_semantic_conventions",
+    # Proto
+    "opentelemetry.proto": "opentelemetry_proto",
     # Exporter packages
     "opentelemetry.exporter.otlp.proto.grpc": "opentelemetry_exporter_otlp_proto_grpc",
     "opentelemetry.exporter.otlp.proto.http": "opentelemetry_exporter_otlp_proto_http",
     "opentelemetry.exporter.prometheus": "opentelemetry_exporter_prometheus",
     "opentelemetry.exporter.jaeger.thrift": "opentelemetry_exporter_jaeger_thrift",
     "opentelemetry.exporter.zipkin.json": "opentelemetry_exporter_zipkin_json",
-    # Instrumentation packages
-    "opentelemetry.instrumentation": "opentelemetry_instrumentation_flask",
-    "opentelemetry.instrumentation.flask": "opentelemetry_instrumentation_flask",
-    "opentelemetry.instrumentation.django": "opentelemetry_instrumentation_django",
-    "opentelemetry.instrumentation.requests": "opentelemetry_instrumentation_requests",
-    "opentelemetry.instrumentation.aws_lambda": "opentelemetry_instrumentation_aws_lambda",
-    "opentelemetry.instrumentation.system_metrics": "opentelemetry_instrumentation_system_metrics",
-    "opentelemetry.instrumentation.psycopg": "opentelemetry_instrumentation_psycopg",
-    "opentelemetry.instrumentation.urllib3": "opentelemetry_instrumentation_urllib3",
-    # Propagator packages
-    "opentelemetry.propagator.aws_xray": "opentelemetry_propagator_aws_xray",
-    "opentelemetry.propagator.b3": "opentelemetry_propagator_b3",
+    "opentelemetry.exporter.zipkin.proto.http": "opentelemetry_exporter_zipkin_proto_http",
+    # Propagator packages (plural import path: opentelemetry.propagators.*)
+    "opentelemetry.propagators.aws": "opentelemetry_propagator_aws_xray",
+    "opentelemetry.propagators.b3": "opentelemetry_propagator_b3",
 }
 
 
@@ -224,11 +226,22 @@ def get_import_package(name):
             return GOOGLE_CLOUD_PACKAGES.get(module, "google_cloud_" + module)
         return GOOGLE_PACKAGES.get(parts[1], parts[0])
     if parts[0] == "opentelemetry":
-        # Longest matching prefix wins
-        for i in range(len(parts), 0, -1):
+        # Bare opentelemetry -> opentelemetry_api
+        if len(parts) == 1:
+            return "opentelemetry_api"
+        # Check explicit dict entries (longest prefix wins, excludes bare
+        # opentelemetry which is handled above).
+        for i in range(len(parts), 1, -1):
             prefix = ".".join(parts[:i])
             if prefix in OPENTELEMETRY_PACKAGES:
                 return OPENTELEMETRY_PACKAGES[prefix]
+        # Convention: opentelemetry.instrumentation.<x> ->
+        # opentelemetry_instrumentation_<x> (covers fastapi, redis, flask,
+        # django, requests, etc. without listing each one).
+        if parts[1] == "instrumentation":
+            if len(parts) == 2:
+                return "opentelemetry_instrumentation"
+            return "opentelemetry_instrumentation_" + parts[2]
         return "opentelemetry_api"
     return parts[0]
 
